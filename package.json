@@ -1,0 +1,29 @@
+{
+  "name": "expense-tracker-monorepo",
+  "private": true,
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare": "pnpm --filter sync-core build",
+    "build": "pnpm --filter sync-core build && pnpm -r build",
+    "test": "pnpm --filter sync-core build && pnpm -r test",
+    "lint": "pnpm --filter sync-core build && pnpm -r lint",
+    "typecheck": "pnpm --filter sync-core build && pnpm -r typecheck",
+    "format:check": "prettier --check .",
+    "dev:api": "pnpm --filter api start:dev",
+    "dev:mobile": "pnpm --filter mobile start"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.74.0"
+  }
+}

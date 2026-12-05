@@ -1,20 +1,10 @@
 import { describe, expect, it } from "vitest";
-import {
-  ENTITY_NAMES,
-  MERGEABLE_FIELDS,
-  SYNC_CORE_VERSION,
-  isEntityName,
-} from "../src";
+import { ENTITY_NAMES, MERGEABLE_FIELDS, SYNC_CORE_VERSION, isEntityName } from "../src";
 
 describe("sync-core bootstrap contract", () => {
   it("exports version and canonical entity definitions", () => {
     expect(SYNC_CORE_VERSION).toBe("0.1.0");
-    expect(ENTITY_NAMES).toEqual([
-      "transaction",
-      "wallet",
-      "category",
-      "budget",
-    ]);
+    expect(ENTITY_NAMES).toEqual(["transaction", "wallet", "category", "budget"]);
     expect(MERGEABLE_FIELDS.transaction).toContain("amount_minor");
     expect(MERGEABLE_FIELDS.transaction).toContain("occurred_local_date");
   });

@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "prepare": "pnpm --filter sync-core build",
+    "prepare": "husky",
     "build": "pnpm --filter sync-core build && pnpm -r build",
     "test": "pnpm --filter sync-core build && pnpm -r test",
     "lint": "pnpm --filter sync-core build && pnpm -r lint",
@@ -14,6 +14,15 @@
     "format:check": "prettier --check .",
     "dev:api": "pnpm --filter api start:dev",
     "dev:mobile": "pnpm --filter mobile start"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

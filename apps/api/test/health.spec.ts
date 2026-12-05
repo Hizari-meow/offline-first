@@ -8,10 +8,7 @@ import { HealthService } from "../src/health/health.service";
 
 describe("NestJS AppModule with Vitest + SWC decorators & sync-core", () => {
   it("emits constructor parameter metadata and resolves NestJS DI via decorators", async () => {
-    const paramTypes = Reflect.getMetadata(
-      "design:paramtypes",
-      HealthController,
-    ) as unknown[];
+    const paramTypes = Reflect.getMetadata("design:paramtypes", HealthController) as unknown[];
     expect(paramTypes).toEqual([HealthService]);
 
     const routePath = Reflect.getMetadata("path", HealthController) as string;

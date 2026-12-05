@@ -6,7 +6,7 @@
 
 ## Bối cảnh
 
-Mục A6 trong `docs/system-design.md` để mở hai phương án khi xóa danh mục đang có giao dịch (*"chuyển giao dịch sang Chưa phân loại hoặc từ chối"*), đồng thời truy vấn E4 ngầm định cây danh mục 2 cấp (`parent -> child`) nhưng chưa quy định ràng buộc chặt chẽ khi tạo/sửa/xóa danh mục offline.
+Mục A6 trong `docs/system-design.md` để mở hai phương án khi xóa danh mục đang có giao dịch (_"chuyển giao dịch sang Chưa phân loại hoặc từ chối"_), đồng thời truy vấn E4 ngầm định cây danh mục 2 cấp (`parent -> child`) nhưng chưa quy định ràng buộc chặt chẽ khi tạo/sửa/xóa danh mục offline.
 
 ## Các lựa chọn đã cân nhắc
 

@@ -1,10 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import {
-  ENTITY_NAMES,
-  SYNC_CORE_VERSION,
-  isEntityName,
-  type EntityName,
-} from "sync-core";
+import { ENTITY_NAMES, SYNC_CORE_VERSION, isEntityName, type EntityName } from "sync-core";
 
 export interface HealthStatus {
   status: "ok";

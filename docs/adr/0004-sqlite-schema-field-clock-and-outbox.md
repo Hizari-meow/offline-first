@@ -1,7 +1,7 @@
 # ADR-0004: Chốt Schema SQLite phía client (HLC theo trường, `deviceId`, và Outbox an toàn khi `sending`)
 
-- **Trạng thái:** Proposed (chờ Project Owner duyệt trước khi bước vào Giai đoạn 1)
-- **Ngày:** 2026-12-05 (cập nhật 2026-12-06)
+- **Trạng thái:** Accepted
+- **Ngày:** 2026-12-05 (cập nhật & duyệt 2026-12-06)
 - **Người quyết định:** Tech Lead / Architect, Mobile Engineer (đề xuất) & Project Owner (duyệt)
 
 ## Bối cảnh
@@ -12,7 +12,7 @@ Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵ
 2. Khi bật sync ở Giai đoạn 4, mọi bản ghi nằm sẵn trong SQLite và `outbox` đều hợp lệ với `sync-core` Zod schema và Postgres DDL mà không phải migrate dữ liệu ngược.
 3. Khắc phục các rủi ro đã nhận diện trong code mẫu của `docs/system-design.md` (kiểu boolean `0/1`, thiếu trường mặc định khi tạo mới, coalescing đảo thứ tự khóa ngoại, `nodeId` giả trước khi sync, và ghi đè op đang `sending`).
 
-## Quyết định đề xuất
+## Quyết định
 
 ### 1. Migration có phiên bản
 
@@ -21,13 +21,13 @@ Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵ
 
 ### 2. Sinh và lưu bền `deviceId` ngay từ Giai đoạn 1
 
-- Ngay lần khởi động đầu tiên ở Giai đoạn 1 (kể cả khi chưa có tài khoản đăng nhập), app kiểm tra và sinh **`deviceId` bằng UUID v7** nếu chưa tồn tại.
-- Lưu bền `deviceId` trong **`expo-secure-store`** (theo Quy tắc bất biến #13/thiết kế B6) và đồng bộ bản sao vào `sync_state` (key `'device_id'`) để tầng dữ liệu/test Node đọc được nhất quán.
-- `deviceId` này được dùng trực tiếp làm **`nodeId` thật của HLC** ngay từ giao dịch local đầu tiên (tuyệt đối không dùng chuỗi tạm như `"local"`, tránh hai máy tạo cùng HLC giả hoặc phải viết lại `field_clock` khi đăng nhập).
+- Ngay lần khởi động đầu tiên ở Giai đoạn 1 (kể cả khi chưa có tài khoản đăng nhập), app kiểm tra **`expo-secure-store` (nguồn chuẩn — authoritative source)** và sinh `deviceId` bằng UUID v7 nếu chưa tồn tại.
+- Mỗi lần mở app, hệ thống luôn đọc `deviceId` từ `SecureStore` và **ghi đè lại bản sao vào `sync_state` (`key = 'device_id'`)** để tầng dữ liệu/truy vấn đọc được nhất quán (nếu `sync_state` bị xóa hoặc lệch thì lần mở app kế tiếp tự đồng bộ lại theo `SecureStore`).
+- `deviceId` này được dùng trực tiếp làm **`nodeId` thật của HLC** ngay từ giao dịch local đầu tiên (không dùng chuỗi tạm như `"local"`, tránh hai máy tạo cùng HLC giả hoặc phải viết lại `field_clock` khi đăng nhập).
 
 ### 3. Bảng nghiệp vụ và cột đồng bộ (`wallets`, `categories`, `transactions`, `budgets`)
 
-- Tất cả 4 bảng dùng khóa chính `id TEXT PRIMARY KEY` sinh ở client bằng **UUID v7**.
+- Tất cả 4 bảng dùng khóa chính `id TEXT PRIMARY KEY` sinh ở client bằng **UUID v7** (ngoại lệ duy nhất: bản ghi seed mặc định cố định dùng UUID v5 theo `ADR-0006`).
 - Tất cả 4 bảng bắt buộc có đủ 5 cột metadata đồng bộ:
   - `field_clock TEXT NOT NULL DEFAULT '{}'` — JSON map `<fieldName>: <HlcString>` cho **từng trường** nằm trong `MERGEABLE_FIELDS[entity]`.
   - `created_at TEXT NOT NULL` (ISO-8601 UTC).
@@ -59,11 +59,12 @@ Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵ
   - Nếu bản ghi hiện chỉ có dòng `'sending'` mà chưa có dòng `'pending'`, `mutate()` chèn một dòng `'pending'` mới nằm cạnh dòng `'sending'` (mỗi `(entity, entity_id)` có tối đa 1 `'sending'` + 1 `'pending'`).
   - Khi lỗi mạng hoặc khôi phục sau crash, `releaseSending()` (chạy trong 1 transaction) chuyển `'sending' -> 'pending'` và nếu cùng `(entity, entity_id)` lúc đó tồn tại cả 2 dòng `'pending'`, gộp thành 1 dòng duy nhất giữ **`created_at` nhỏ hơn** và **`op_id` + `payload` mới hơn**.
 - Khi `takePendingOps(limit)` lấy lô gửi lên server, sắp xếp ưu tiên theo thứ tự phụ thuộc thực thể (`wallet -> category -> budget -> transaction`, rồi `created_at ASC`).
+- **Rủi ro thứ tự outbox đã ghi nhận cho Giai đoạn 4 (chưa sửa ở Giai đoạn 1):** Coalescing giữ `created_at` gốc kết hợp sắp xếp theo loại thực thể chưa giải quyết được trường hợp **tự tham chiếu trong cùng bảng `categories`** (`parent_id REFERENCES categories(id)` trên PostgreSQL). Ví dụ: tạo danh mục `C` ở `T1`, tạo danh mục cha mới `P` ở `T2`, rồi ở `T3` gán `C.parent_id = P` → op của `C` giữ `created_at = T1 < T2` nên có thể được đẩy lên server trước `P` (hoặc nằm ở batch trước) và vướng FK nếu server kiểm tra ngay. Cách xử lý (sắp xếp topo trong lô `category` / `DEFERRABLE` FK trên Postgres hoặc cập nhật `created_at` khi phụ thuộc cha mới hơn) sẽ chốt khi triển khai Giai đoạn 4.
 
 ### 6. Bảng `sync_state`
 
-- `sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)` lưu `'cursor'`, `'hlc'`, `'device_id'`, và `'owner_user_id'` (chính sách chuyển dữ liệu khi đăng nhập mô tả tại `docs/adr/0006-pre-login-local-data-policy.md`).
+- `sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)` lưu `'cursor'`, `'hlc'`, `'device_id'` (bản sao từ `SecureStore`), `'has_user_mutations'`, và `'owner_user_id'` (xem `docs/adr/0006-pre-login-local-data-policy.md`).
 
 ## Đánh đổi
 
-- Logic `mutate()` và `releaseSending()` chặt chẽ hơn code mẫu một chút (xử lý 2 trạng thái `pending`/`sending` và giữ `created_at`), nhưng loại bỏ hoàn toàn hai lỗi kinh điển: mất cập nhật khi sửa trong lúc đang sync và lỗi FK khi coalesce ví sau giao dịch.
+- Logic `mutate()` và `releaseSending()` chặt chẽ hơn code mẫu một chút (xử lý 2 trạng thái `pending`/`sending` và giữ `created_at`), nhưng loại bỏ hoàn toàn lỗi mất cập nhật khi sửa trong lúc đang sync và lỗi FK liên bảng khi coalesce ví sau giao dịch; riêng rủi ro tự tham chiếu `categories.parent_id` được cô lập rõ để xử lý đúng chỗ ở Giai đoạn 4.

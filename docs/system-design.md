@@ -1120,7 +1120,7 @@ Dựng `FakeServer` trong bộ nhớ (dùng chính `mergeRecord`) và hai `FakeS
 | 7 | App chết giữa lúc `sending` | Sau `init()`, op quay về `pending` và được gửi lại |
 | 8 | Hai push đồng thời của cùng một user | Version tăng theo thứ tự commit, pull không sót |
 | 9 | Thiết bị mới đăng nhập | Pull từ 0 qua nhiều trang, đủ dữ liệu |
-| 10 | Hai thiết bị offline tạo chuỗi danh mục 3 cấp (`A <- B <- C`) hoặc chu trình (`A <-> B`) | Sau `pull` + sửa chữa tất định (`ADR-0003`), mọi thiết bị hội tụ về cây tối đa 2 cấp không chu trình và không lặp sync |
+| 10 | Hai thiết bị offline tạo chuỗi danh mục 3 cấp (`A <- B <- C`) hoặc chu trình (`A <-> B`), hoặc nhận `pull` thiếu thứ tự (con đến trang trước cha) | Không ghi đè dữ liệu lưu; chuẩn hóa lúc đọc (`resolveEffectiveCategoryParents` trong `ADR-0003`) tất định, lũy đẳng, hội tụ về cây tối đa 2 cấp và tự khôi phục quan hệ khi cha về đủ |
 
 ```ts
 // ví dụ kịch bản 1 (rút gọn)

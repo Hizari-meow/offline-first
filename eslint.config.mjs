@@ -26,6 +26,34 @@ export default tseslint.config(
     },
   },
   {
+    files: ["packages/sync-core/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "react",
+                "react-*",
+                "expo",
+                "expo-*",
+                "@nestjs/*",
+                "@prisma/*",
+                "prisma",
+                "node:*",
+                "apps/*",
+                "**/apps/**",
+              ],
+              message:
+                "packages/sync-core must stay pure without React Native, Expo, NestJS, DB, or Node built-in dependencies.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/mobile/src/domain/**/*.ts", "apps/mobile/src/domain/**/*.tsx"],
     rules: {
       "no-restricted-imports": [

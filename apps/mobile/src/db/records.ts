@@ -26,6 +26,8 @@ function fromRow(entity: EntityName, row: Record<string, unknown>): SyncRecord {
   const parsed: SyncRecord = {
     ...(row as SyncRecord),
     id: String(row.id),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
     deleted_at:
       row.deleted_at === null || row.deleted_at === undefined ? null : String(row.deleted_at),
     field_clock: parseFieldClock(row.field_clock),

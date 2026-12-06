@@ -20,6 +20,15 @@ export type EntityName = keyof typeof MERGEABLE_FIELDS;
 
 export const ENTITY_NAMES = Object.keys(MERGEABLE_FIELDS) as EntityName[];
 
+export interface SyncRecord {
+  id: string;
+  deleted_at: string | null;
+  field_clock: Record<string, string>;
+  created_at?: string;
+  updated_at?: string;
+  [field: string]: unknown;
+}
+
 export function isEntityName(value: string): value is EntityName {
   return Object.prototype.hasOwnProperty.call(MERGEABLE_FIELDS, value);
 }

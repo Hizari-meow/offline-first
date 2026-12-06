@@ -10,16 +10,23 @@
     "lint": "eslint app src __tests__"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.1.1",
     "expo": "^58.1.1",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
+    "expo-secure-store": "~58.0.3",
+    "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-get-random-values": "^2.1.0",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
-    "sync-core": "workspace:*"
+    "sync-core": "workspace:*",
+    "uuidv7": "^1.2.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",

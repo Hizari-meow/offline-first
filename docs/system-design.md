@@ -306,6 +306,8 @@ export const ENTITY_NAMES = Object.keys(MERGEABLE_FIELDS) as EntityName[];
 
 export interface SyncRecord {
   id: string;
+  created_at: string;
+  updated_at: string;
   deleted_at: string | null;
   /** đồng hồ cho TỪNG trường: { note: "...hlc", amount_minor: "...hlc" } */
   field_clock: Record<string, Hlc>;
@@ -351,6 +353,8 @@ import { MERGEABLE_FIELDS, type EntityName, type SyncRecord } from "./types";
 /**
  * Last-Write-Wins cấp trường.
  * - Mỗi trường mang HLC riêng; HLC lớn hơn thắng.
+ * - created_at: lấy mốc sớm nhất (min) để bảo đảm giao hoán khi seed/upsert cùng ID.
+ * - updated_at: lấy mốc muộn nhất (max) để phản ánh lần sửa cuối và bảo đảm giao hoán.
  * - deleted_at: "xóa thắng" (nếu cả hai cùng xóa thì lấy thời điểm sớm hơn để hàm giao hoán).
  * Tính chất cần đảm bảo (có test property-based ở B8):
  *   giao hoán:  merge(a, b) = merge(b, a)
@@ -376,8 +380,18 @@ export function mergeRecord(
     }
   }
 
+  merged.created_at = pickMinIso(local.created_at, incoming.created_at);
+  merged.updated_at = pickMaxIso(local.updated_at, incoming.updated_at);
   merged.deleted_at = pickDeletedAt(local.deleted_at, incoming.deleted_at);
   return merged;
+}
+
+function pickMinIso(a: string, b: string): string {
+  return a <= b ? a : b;
+}
+
+function pickMaxIso(a: string, b: string): string {
+  return a >= b ? a : b;
 }
 
 function pickDeletedAt(a: string | null, b: string | null): string | null {
@@ -652,8 +666,11 @@ export const sqliteStore: SyncStore = {
   async applyPull(changes: PulledChange[], nextCursor: number) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       for (const ch of changes) {
-        // cập nhật đồng hồ để các thay đổi cục bộ sau này luôn "mới hơn" dữ liệu đã thấy
-        for (const hlc of Object.values(ch.record.field_clock)) clock.receive(hlc);
+        // ADR-0008 (Proposed): nhận HLC nguyên tử cho từng bản ghi; lệch >24h thì log & bỏ qua bản ghi đó, không làm kẹt cả trang
+        const ok = tryReceiveRecordClocks(clock, ch.record, (drift) => {
+          console.warn("Bỏ qua bản ghi lệch HLC >24h khi pull", drift);
+        });
+        if (!ok) continue;
 
         const local = await readRecord(txn, ch.entity, ch.record.id);
         const merged = mergeRecord(ch.entity, local, ch.record);
@@ -1061,49 +1078,64 @@ async pull(userId: string, since: number, limit: number): Promise<PullResponse> 
 ### Property-based test cho hàm merge
 
 ```ts
-// packages/sync-core/test/merge.property.test.ts
+// packages/sync-core/test/merge.property.test.ts (rút gọn minh họa)
 import fc from "fast-check";
 import { describe, it, expect } from "vitest";
 import { mergeRecord } from "../src/merge";
+import { ENTITY_NAMES, MERGEABLE_FIELDS, type EntityName, type SyncRecord } from "../src/types";
 
 const hlcArb = fc
   .tuple(fc.integer({ min: 1, max: 1e6 }), fc.integer({ min: 0, max: 5 }), fc.constantFrom("a", "b", "c"))
   .map(([w, c, n]) => `${String(w).padStart(15, "0")}-${c.toString(16).padStart(4, "0")}-${n}`);
 
-const recordArb = fc.record({
-  id: fc.constant("11111111-1111-1111-1111-111111111111"),
-  deleted_at: fc.option(fc.constantFrom("2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"), { nil: null }),
-  note: fc.string({ maxLength: 5 }),
-  amount_minor: fc.integer({ min: 1, max: 1000 }),
-}).chain((r) =>
-  fc.record({ n: hlcArb, a: hlcArb }).map(({ n, a }) => ({
-    ...r,
-    field_clock: { note: n, amount_minor: a },
-  })),
+const isoArb = fc.constantFrom(
+  "2026-01-01T00:00:00.000Z",
+  "2026-01-15T12:00:00.000Z",
+  "2026-02-01T00:00:00.000Z",
 );
 
+// Sinh giá trị tất định theo HLC và đầy đủ trường meta (created_at, updated_at, deleted_at, field_clock)
+function recordArbFor(entity: EntityName): fc.Arbitrary<SyncRecord> {
+  const fields = MERGEABLE_FIELDS[entity];
+  const clockShape = Object.fromEntries(fields.map((f) => [f, hlcArb])) as Record<string, fc.Arbitrary<string>>;
+  return fc
+    .record({
+      created_at: isoArb,
+      updated_at: isoArb,
+      deleted_at: fc.option(isoArb, { nil: null }),
+      field_clock: fc.record(clockShape),
+    })
+    .map((meta) => {
+      const rec: SyncRecord = { id: "11111111-1111-1111-1111-111111111111", ...meta };
+      for (const f of fields) rec[f] = deterministicFieldValue(entity, f, meta.field_clock[f]);
+      return rec;
+    });
+}
+
 describe("mergeRecord", () => {
-  it("giao hoán", () =>
-    fc.assert(fc.property(recordArb, recordArb, (a, b) => {
-      expect(mergeRecord("transaction", a as any, b as any))
-        .toEqual(mergeRecord("transaction", b as any, a as any));
-    })));
+  for (const entity of ENTITY_NAMES) {
+    const arb = recordArbFor(entity);
+    it(`${entity}: giao hoán`, () =>
+      fc.assert(fc.property(arb, arb, (a, b) => {
+        expect(mergeRecord(entity, a, b)).toEqual(mergeRecord(entity, b, a));
+      })));
 
-  it("lũy đẳng", () =>
-    fc.assert(fc.property(recordArb, (a) => {
-      expect(mergeRecord("transaction", a as any, a as any)).toEqual(a);
-    })));
+    it(`${entity}: lũy đẳng`, () =>
+      fc.assert(fc.property(arb, (a) => {
+        expect(mergeRecord(entity, a, a)).toEqual(a);
+      })));
 
-  it("kết hợp", () =>
-    fc.assert(fc.property(recordArb, recordArb, recordArb, (a, b, c) => {
-      const l = mergeRecord("transaction", mergeRecord("transaction", a as any, b as any), c as any);
-      const r = mergeRecord("transaction", a as any, mergeRecord("transaction", b as any, c as any));
-      expect(l).toEqual(r);
-    })));
+    it(`${entity}: kết hợp`, () =>
+      fc.assert(fc.property(arb, arb, arb, (a, b, c) => {
+        const l = mergeRecord(entity, mergeRecord(entity, a, b), c);
+        const r = mergeRecord(entity, a, mergeRecord(entity, b, c));
+        expect(l).toEqual(r);
+      })));
+  }
 });
 ```
 
-> Hai bản ghi có cùng HLC nhưng khác giá trị không xảy ra trong thực tế vì `nodeId` nằm trong HLC. Test trên dùng `nodeId` ngẫu nhiên nhưng giá trị gắn với HLC nên cần sinh dữ liệu nhất quán (nếu thấy test lỗi vì lý do này, hãy sinh giá trị từ HLC).
+> Hai bản ghi có cùng HLC nhưng khác giá trị không xảy ra trong thực tế vì `nodeId` nằm trong HLC; vì vậy generator phải suy diễn giá trị từng trường tất định từ HLC của chính trường đó và bao gồm đầy đủ `created_at`, `updated_at`, `deleted_at`, `field_clock`.
 
 ### Kịch bản mô phỏng nhiều thiết bị (không cần mạng thật)
 
@@ -1121,6 +1153,7 @@ Dựng `FakeServer` trong bộ nhớ (dùng chính `mergeRecord`) và hai `FakeS
 | 8 | Hai push đồng thời của cùng một user | Version tăng theo thứ tự commit, pull không sót |
 | 9 | Thiết bị mới đăng nhập | Pull từ 0 qua nhiều trang, đủ dữ liệu |
 | 10 | Hai thiết bị offline tạo chuỗi danh mục 3 cấp (`A <- B <- C`) hoặc chu trình (`A <-> B`), hoặc nhận `pull` thiếu thứ tự (con đến trang trước cha) | Không ghi đè dữ liệu lưu; chuẩn hóa lúc đọc (`resolveEffectiveCategoryParents` trong `ADR-0003`) tất định, lũy đẳng, hội tụ về cây tối đa 2 cấp và tự khôi phục quan hệ khi cha về đủ |
+| 11 | Xóa ví không có giao dịch ở máy A, máy B (offline) thêm giao dịch vào ví đó | Tombstone ví được giữ nguyên (không tự sống lại), server chấp nhận FK của ví thuộc user đó dù đã xóa mềm, giao dịch vẫn hiển thị và tính vào thống kê, màn số dư ví cảnh báo ví đã xóa có giao dịch để user chuyển ví (`ADR-0007 (Proposed)`) |
 
 ```ts
 // ví dụ kịch bản 1 (rút gọn)
@@ -2076,6 +2109,7 @@ export function useExpenseByCategory(from: string, to: string) {
 - [ ] Unit + property-based test cho merge; kịch bản mô phỏng nhiều thiết bị (9 kịch bản ở B8)
 - [ ] Integration test backend với Postgres thật
 - [ ] CI chạy lint, typecheck, test cho cả 3 package
+- [ ] Trả đủ nợ kiểm chứng trong `docs/verification-debt.md` trước Cổng Giai đoạn 4 (smoke test UI + `expo-sqlite` thật trên Android Emulator bằng Maestro trong CI)
 - [ ] Deploy backend, build app bằng EAS, có link tải hoặc APK demo
 - [ ] Sentry cho cả app và server
 

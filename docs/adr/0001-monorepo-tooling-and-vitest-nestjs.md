@@ -1,7 +1,7 @@
 # ADR-0001: Công cụ Monorepo, định dạng build `sync-core` và Vitest với NestJS Decorator
 
 - **Trạng thái:** Accepted
-- **Ngày:** 2026-12-05
+- **Ngày:** 2026-12-05 (cập nhật 2026-12-06)
 - **Người quyết định:** Tech Lead / Architect & Project Owner
 
 ## Bối cảnh
@@ -15,7 +15,7 @@ Dự án sử dụng monorepo `pnpm` gồm 3 package: `packages/sync-core` (logi
    - **Vitest + `unplugin-swc` (`@swc/core`)**: Tốc độ nhanh, dùng chung Vitest với `sync-core`, `unplugin-swc` biên dịch TypeScript giữ lại `emitDecoratorMetadata` (`design:paramtypes`) nên DI theo constructor của NestJS chạy chính xác.
 2. **Cách `apps/api` và `apps/mobile` tiêu thụ `packages/sync-core`:**
    - **Export trực tiếp `.ts` thô**: Dễ lỗi module resolution hoặc thiếu metadata giữa Node CJS/ESM của NestJS và Metro/Jest của Expo.
-   - **Biên dịch `sync-core` ra CommonJS + `.d.ts` (`dist/`)**: Mọi môi trường (`apps/api`, Metro bundler, `jest-expo`, Vitest) đều tiêu thụ cùng artifact chuẩn, có type đầy đủ và kiểm soát biên dịch bằng `tsc -b` / `tsc -p tsconfig.build.json`.
+   - **Biên dịch `sync-core` ra CommonJS + `.d.ts` (`dist/`)**: Mọi môi trường (`apps/api`, Metro bundler, `jest-expo`, Vitest) đều tiêu thụ cùng artifact chuẩn, có type đầy đủ và kiểm soát biên dịch bằng `tsc -p tsconfig.build.json`.
 3. **Test runner cho `apps/mobile`:**
    - **`jest-expo`**: Bộ preset chính thức của Expo để mock runtime React Native/Expo chính xác.
 
@@ -25,6 +25,9 @@ Dự án sử dụng monorepo `pnpm` gồm 3 package: `packages/sync-core` (logi
 - `packages/sync-core` biên dịch sang **CommonJS + declaration (`.d.ts`)** tại `dist/`; các script gốc (`test`, `lint`, `typecheck`, `build`) luôn build `sync-core` trước khi chạy trên workspace phụ thuộc.
 - `packages/sync-core` và `apps/api` dùng **Vitest**; `apps/api` tích hợp **`unplugin-swc`** để hỗ trợ đầy đủ decorator và `emitDecoratorMetadata` của NestJS.
 - `apps/mobile` dùng **`jest-expo`** với `transformIgnorePatterns` cấu hình nhận diện cấu trúc `.pnpm` và package nội bộ `sync-core`.
+- **Phân tầng kiểm thử HTTP phía API:**
+  - Tại Giai đoạn 0, `apps/api/test/health.spec.ts` kiểm tra DI container + decorator metadata trong bộ nhớ (không mở socket TCP) để `pnpm test` chạy an toàn trong cả môi trường sandbox hạn chế mạng.
+  - Tại **Cổng Giai đoạn 3**, bắt buộc bổ sung test HTTP E2E thật bằng `supertest` cho toàn bộ tuyến HTTP, **bao gồm `GET /health`** (`health.e2e-spec.ts`) và các endpoint `/auth/*` (`auth.e2e-spec.ts`).
 
 ## Đánh đổi
 

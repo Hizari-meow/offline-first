@@ -1,25 +1,31 @@
-# ADR-0004: Chốt Schema SQLite phía client (cột HLC theo trường, chuẩn hóa kiểu và Outbox an toàn khóa ngoại)
+# ADR-0004: Chốt Schema SQLite phía client (HLC theo trường, `deviceId`, và Outbox an toàn khi `sending`)
 
-- **Trạng thái:** Accepted
-- **Ngày:** 2026-12-05
-- **Người quyết định:** Tech Lead / Architect, Mobile Engineer & Project Owner
+- **Trạng thái:** Proposed (chờ Project Owner duyệt trước khi bước vào Giai đoạn 1)
+- **Ngày:** 2026-12-05 (cập nhật 2026-12-06)
+- **Người quyết định:** Tech Lead / Architect, Mobile Engineer (đề xuất) & Project Owner (duyệt)
 
 ## Bối cảnh
 
 Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵn outbox) và Giai đoạn 2 (`sync-core`), cần chốt hợp đồng lưu trữ SQLite phía client sao cho:
 
 1. Giai đoạn 1 ghi được dữ liệu local + outbox mà chưa cần toàn bộ thuật toán merge của Giai đoạn 2.
-2. Khi bật sync ở Giai đoạn 4, mọi bản ghi nằm sẵn trong SQLite và `outbox` đều hợp lệ với `sync-core` Zod schema và Postgres DDL mà không phải viết lại dữ liệu.
-3. Khắc phục các rủi ro tiềm ẩn đã nhận diện ở đoạn code mẫu trong `docs/system-design.md` (kiểu boolean `0/1` của SQLite, thiếu trường mặc định khi tạo mới, và coalescing làm đảo thứ tự khóa ngoại trong outbox).
+2. Khi bật sync ở Giai đoạn 4, mọi bản ghi nằm sẵn trong SQLite và `outbox` đều hợp lệ với `sync-core` Zod schema và Postgres DDL mà không phải migrate dữ liệu ngược.
+3. Khắc phục các rủi ro đã nhận diện trong code mẫu của `docs/system-design.md` (kiểu boolean `0/1`, thiếu trường mặc định khi tạo mới, coalescing đảo thứ tự khóa ngoại, `nodeId` giả trước khi sync, và ghi đè op đang `sending`).
 
-## Quyết định
+## Quyết định đề xuất
 
 ### 1. Migration có phiên bản
 
 - Dùng `PRAGMA user_version` để theo dõi phiên bản schema.
 - Mỗi bước migration chạy trong `withExclusiveTransactionAsync`, sau đó cập nhật `PRAGMA user_version`.
 
-### 2. Bảng nghiệp vụ và cột đồng bộ (`wallets`, `categories`, `transactions`, `budgets`)
+### 2. Sinh và lưu bền `deviceId` ngay từ Giai đoạn 1
+
+- Ngay lần khởi động đầu tiên ở Giai đoạn 1 (kể cả khi chưa có tài khoản đăng nhập), app kiểm tra và sinh **`deviceId` bằng UUID v7** nếu chưa tồn tại.
+- Lưu bền `deviceId` trong **`expo-secure-store`** (theo Quy tắc bất biến #13/thiết kế B6) và đồng bộ bản sao vào `sync_state` (key `'device_id'`) để tầng dữ liệu/test Node đọc được nhất quán.
+- `deviceId` này được dùng trực tiếp làm **`nodeId` thật của HLC** ngay từ giao dịch local đầu tiên (tuyệt đối không dùng chuỗi tạm như `"local"`, tránh hai máy tạo cùng HLC giả hoặc phải viết lại `field_clock` khi đăng nhập).
+
+### 3. Bảng nghiệp vụ và cột đồng bộ (`wallets`, `categories`, `transactions`, `budgets`)
 
 - Tất cả 4 bảng dùng khóa chính `id TEXT PRIMARY KEY` sinh ở client bằng **UUID v7**.
 - Tất cả 4 bảng bắt buộc có đủ 5 cột metadata đồng bộ:
@@ -28,15 +34,15 @@ Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵ
   - `updated_at TEXT NOT NULL` (ISO-8601 UTC).
   - `deleted_at TEXT` (ISO-8601 UTC hoặc `NULL`, phục vụ soft delete / tombstone).
   - `server_version INTEGER` (`NULL` khi chưa từng sync, cập nhật khi pull từ server).
-- **Không đặt `FOREIGN KEY` cứng** trong SQLite giữa 4 bảng nghiệp vụ vì khi `pull` phân trang theo `server_version`, bản ghi `transaction` có thể đến trước `wallet` hoặc `category`; toàn vẹn tham chiếu do tầng domain + server bảo đảm. Tuy nhiên, giữ đầy đủ `CHECK` cục bộ (`amount_minor > 0`, `limit_minor > 0`, `type`, ràng buộc `transfer_shape`) và các partial index `WHERE deleted_at IS NULL`.
+- **Không đặt `FOREIGN KEY` cứng** trong SQLite giữa 4 bảng nghiệp vụ vì khi `pull` phân trang theo `server_version`, `transaction` có thể đến trước `wallet` hoặc `category`; toàn vẹn tham chiếu do tầng domain + server bảo đảm. Vẫn giữ `CHECK` cục bộ (`amount_minor > 0`, `limit_minor > 0`, `type`, ràng buộc `transfer_shape`) và các partial index `WHERE deleted_at IS NULL`.
 
-### 3. Quy tắc chuẩn hóa dữ liệu giữa SQLite ↔ `SyncRecord` ↔ `outbox.payload`
+### 4. Quy tắc chuẩn hóa dữ liệu giữa SQLite ↔ `SyncRecord` ↔ `outbox.payload`
 
 - **Kiểu boolean:** SQLite lưu `wallets.archived` là `INTEGER (0 | 1)`, nhưng khi đọc lên `SyncRecord` và tuần tự hóa vào `outbox.payload` phải chuyển tường minh sang `boolean` (`false | true`) để khớp Zod schema ở `sync-core`.
-- **Khởi tạo đủ trường & `field_clock` khi tạo mới:** Khi `mutate()` tạo bản ghi mới, **toàn bộ** trường thuộc `MERGEABLE_FIELDS[entity]` (bao gồm giá trị mặc định như `archived: false`, `opening_balance_minor: 0`, hoặc `null` cho trường tùy chọn) phải được ghi vào bản ghi và đóng dấu `field_clock[field] = ts`. Nhờ vậy `outbox.payload` luôn là trạng thái đầy đủ, không thiếu field khi đẩy lên server.
-- **Lộ trình Giai đoạn 1 → Giai đoạn 2:** Ở Giai đoạn 1, `mutate()` nhận chuỗi timestamp từ một `ClockPort` tương thích định dạng HLC (`<15-digit-wall>-<4-hex-counter>-<nodeId>`); sang Giai đoạn 2, `HybridLogicalClock` trong `sync-core` sẽ thay thế triển khai bộ đếm này mà không cần đổi schema SQLite.
+- **Khởi tạo đủ trường & `field_clock` khi tạo mới:** Khi `mutate()` tạo bản ghi mới, **toàn bộ** trường thuộc `MERGEABLE_FIELDS[entity]` (kể cả giá trị mặc định như `archived: false`, `opening_balance_minor: 0`, hoặc `null` cho trường tùy chọn) phải được ghi vào bản ghi và đóng dấu `field_clock[field] = ts`.
+- **Cầu nối Giai đoạn 1 → Giai đoạn 2:** Giai đoạn 1 dùng `ClockPort` tối giản phát sinh chuỗi đúng định dạng `<15-digit-wall>-<4-hex-counter>-<deviceId>`; sang Giai đoạn 2, `HybridLogicalClock` trong `sync-core` thay thế bộ đếm này mà không cần đổi schema SQLite.
 
-### 4. Bảng `outbox` và quy tắc Coalescing giữ thứ tự phụ thuộc
+### 5. Bảng `outbox` và quy tắc Coalescing an toàn với `sending` & khóa ngoại
 
 - Bảng `outbox`:
   - `op_id TEXT PRIMARY KEY` (UUID v7, là khóa idempotency gửi lên server).
@@ -47,14 +53,17 @@ Trước khi bước vào Giai đoạn 1 (Local-only app có `mutate()` ghi sẵ
   - `attempts INTEGER NOT NULL DEFAULT 0`
   - `status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sending','failed'))`
   - `last_error TEXT`
-- **Sửa lỗi coalescing làm đảo thứ tự khóa ngoại:** Khi người dùng sửa tiếp một bản ghi đã có dòng `status = 'pending'` trong `outbox`, hệ thống cập nhật `op_id` mới và `payload` mới nhưng **giữ nguyên `created_at` gốc** (hoặc `UPDATE` tại chỗ dòng `pending` đó thay vì xóa đi chèn lại với `Date.now()` mới). Nhờ vậy, nếu người dùng tạo Ví W (`T1`), tạo Giao dịch TX (`T2`), rồi đổi tên Ví W (`T3`), op của Ví W vẫn giữ `created_at = T1 < T2` và được đẩy trước TX.
-- Ngoài ra, khi `takePendingOps(limit)` lấy lô gửi lên server, câu truy vấn sắp xếp theo thứ tự phụ thuộc thực thể (`CASE entity WHEN 'wallet' THEN 1 WHEN 'category' THEN 2 WHEN 'budget' THEN 3 ELSE 4 END, created_at ASC`) để giảm tối đa lỗi tham chiếu khi lô đầu tiên chứa nhiều loại bản ghi.
+- **Coalescing giữ thứ tự khóa ngoại cho dòng `'pending'`:** Khi người dùng sửa tiếp bản ghi đang có dòng `status = 'pending'` trong `outbox`, cập nhật `op_id` mới và `payload` mới nhưng **giữ nguyên `created_at` gốc** của dòng `'pending'` đó (không xóa rồi chèn `Date.now()` mới làm ví đứng sau giao dịch).
+- **Bảo vệ dòng đang `'sending'`:**
+  - `mutate()` **tuyệt đối không** cập nhật hay xóa dòng có `status = 'sending'` (vì request HTTP đang bay có thể thành công trên server và sau đó gọi `markApplied(opId)` để xóa đúng dòng `'sending'` đó — nếu ghi đè sẽ làm mất bản sửa mới nhất).
+  - Nếu bản ghi hiện chỉ có dòng `'sending'` mà chưa có dòng `'pending'`, `mutate()` chèn một dòng `'pending'` mới nằm cạnh dòng `'sending'` (mỗi `(entity, entity_id)` có tối đa 1 `'sending'` + 1 `'pending'`).
+  - Khi lỗi mạng hoặc khôi phục sau crash, `releaseSending()` (chạy trong 1 transaction) chuyển `'sending' -> 'pending'` và nếu cùng `(entity, entity_id)` lúc đó tồn tại cả 2 dòng `'pending'`, gộp thành 1 dòng duy nhất giữ **`created_at` nhỏ hơn** và **`op_id` + `payload` mới hơn**.
+- Khi `takePendingOps(limit)` lấy lô gửi lên server, sắp xếp ưu tiên theo thứ tự phụ thuộc thực thể (`wallet -> category -> budget -> transaction`, rồi `created_at ASC`).
 
-### 5. Bảng `sync_state` và cô lập tài khoản trên cùng thiết bị
+### 6. Bảng `sync_state`
 
-- Bảng `sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)` lưu `'cursor'`, `'hlc'`, và `'owner_user_id'` (khi người dùng đã đăng nhập).
-- Khi chuyển tài khoản (User A đăng xuất, User B đăng nhập trên cùng thiết bị), kiểm tra `owner_user_id` trong `sync_state` để tránh rò rỉ hoặc đẩy nhầm dữ liệu local của User A sang User B (chi tiết xử lý triển khai ở Giai đoạn 3–4).
+- `sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)` lưu `'cursor'`, `'hlc'`, `'device_id'`, và `'owner_user_id'` (chính sách chuyển dữ liệu khi đăng nhập mô tả tại `docs/adr/0006-pre-login-local-data-policy.md`).
 
 ## Đánh đổi
 
-- Việc map tường minh `INTEGER (0/1) ↔ boolean` và ghi đầy đủ mọi trường vào `field_clock` lúc tạo mới làm hàm `records.ts` / `mutate.ts` dài hơn vài dòng so với code mẫu ban đầu, nhưng loại bỏ hoàn toàn lỗi mismatch schema giữa SQLite và PostgreSQL/Zod và tránh lỗi khóa ngoại khi coalesce outbox.
+- Logic `mutate()` và `releaseSending()` chặt chẽ hơn code mẫu một chút (xử lý 2 trạng thái `pending`/`sending` và giữ `created_at`), nhưng loại bỏ hoàn toàn hai lỗi kinh điển: mất cập nhật khi sửa trong lúc đang sync và lỗi FK khi coalesce ví sau giao dịch.

@@ -1120,6 +1120,7 @@ Dựng `FakeServer` trong bộ nhớ (dùng chính `mergeRecord`) và hai `FakeS
 | 7 | App chết giữa lúc `sending` | Sau `init()`, op quay về `pending` và được gửi lại |
 | 8 | Hai push đồng thời của cùng một user | Version tăng theo thứ tự commit, pull không sót |
 | 9 | Thiết bị mới đăng nhập | Pull từ 0 qua nhiều trang, đủ dữ liệu |
+| 10 | Hai thiết bị offline tạo chuỗi danh mục 3 cấp (`A <- B <- C`) hoặc chu trình (`A <-> B`) | Sau `pull` + sửa chữa tất định (`ADR-0003`), mọi thiết bị hội tụ về cây tối đa 2 cấp không chu trình và không lặp sync |
 
 ```ts
 // ví dụ kịch bản 1 (rút gọn)
@@ -1234,6 +1235,7 @@ expense-tracker/
 │  │     ├─ sync.push.int-spec.ts     # Testcontainers + Postgres thật
 │  │     ├─ sync.pull.int-spec.ts
 │  │     ├─ sync.concurrency.int-spec.ts
+│  │     ├─ health.e2e-spec.ts        # supertest HTTP thật (Cổng Giai đoạn 3)
 │  │     └─ auth.e2e-spec.ts
 │  │
 │  └─ mobile/                         # Expo (Expo Router)

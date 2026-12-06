@@ -75,6 +75,25 @@ describe("SyncService.pull integration (pagination, schema parity, no user_id le
             field_clock: { amount_minor: hlc, note: hlc },
           },
         },
+        {
+          opId: "01950000-0000-7000-8000-d00000000005",
+          entity: "transaction",
+          payload: {
+            id: "01950000-0000-7000-8000-000000000041",
+            wallet_id: wallet.id,
+            to_wallet_id: null,
+            category_id: cat.id,
+            type: "expense",
+            amount_minor: 15_000,
+            occurred_at: "2026-12-06T12:00:00.000Z",
+            occurred_local_date: "2026-12-06",
+            note: "Tombstone tx",
+            deleted_at: "2026-12-06T12:05:00.000Z",
+            created_at: "2026-12-06T12:00:00.000Z",
+            updated_at: "2026-12-06T12:05:00.000Z",
+            field_clock: { amount_minor: hlc, note: hlc },
+          },
+        },
       ],
     });
 
@@ -84,11 +103,17 @@ describe("SyncService.pull integration (pagination, schema parity, no user_id le
     expect(page1.changes.map((c) => c.record.server_version)).toEqual([1, 2]);
 
     const page2 = await sync.pull(user.id, page1.nextCursor, 2);
-    expect(page2.hasMore).toBe(false);
+    expect(page2.hasMore).toBe(true);
     expect(page2.nextCursor).toBe(4);
     expect(page2.changes.map((c) => c.record.server_version)).toEqual([3, 4]);
 
-    for (const ch of [...page1.changes, ...page2.changes]) {
+    const page3 = await sync.pull(user.id, page2.nextCursor, 2);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextCursor).toBe(5);
+    expect(page3.changes.map((c) => c.record.server_version)).toEqual([5]);
+    expect(page3.changes[0]?.record.deleted_at).toBe("2026-12-06T12:05:00.000Z");
+
+    for (const ch of [...page1.changes, ...page2.changes, ...page3.changes]) {
       expect(ch.record).not.toHaveProperty("user_id");
       expect(() => recordSchemas[ch.entity].parse(ch.record)).not.toThrow();
     }

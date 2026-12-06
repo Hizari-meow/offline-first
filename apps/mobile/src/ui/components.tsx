@@ -91,12 +91,14 @@ export function PrimaryButton({
   icon,
   variant = "primary",
   disabled = false,
+  testID,
 }: {
   label: string;
   onPress: () => void;
   icon?: keyof typeof Ionicons.glyphMap;
   variant?: "primary" | "secondary" | "danger";
   disabled?: boolean;
+  testID?: string;
 }) {
   const t = useTheme();
   const bg = variant === "primary" ? t.accent : variant === "danger" ? t.expense : t.surfaceMuted;
@@ -104,6 +106,7 @@ export function PrimaryButton({
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
@@ -133,6 +136,7 @@ export function FormField({
       <Text style={[styles.fieldLabel, { color: t.textSecondary }]}>{label}</Text>
       <TextInput
         placeholderTextColor={t.textSecondary}
+        accessibilityLabel={inputProps.accessibilityLabel ?? label}
         {...inputProps}
         style={[
           styles.input,

@@ -6,7 +6,19 @@ import { getOutboxSummary, listCategories, type CategoryItem } from "../../src/d
 import type { CategoryType } from "../../src/domain";
 import { deleteCategory, saveCategory } from "../../src/features/categories/actions";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
-import { getRuntime } from "../../src/sync/runtime";
+import { useUiStore } from "../../src/store/ui-store";
+import {
+  discardFailedSyncOp,
+  getRuntime,
+  getUnsyncedCountForLogout,
+  loginAndSync,
+  logoutAccount,
+  registerAndSync,
+  resolveLoginConflictChoice,
+  retryFailedSyncOp,
+  triggerFullResync,
+  triggerSyncNow,
+} from "../../src/sync/runtime";
 import { Card, FormField, PrimaryButton, ScreenContainer } from "../../src/ui/components";
 import { radius, spacing, useTheme } from "../../src/ui/theme";
 
@@ -21,6 +33,15 @@ export default function SettingsScreen() {
   const [parentId, setParentId] = useState<string | null>(null);
   const [color, setColor] = useState(CATEGORY_COLORS[0] ?? "#E11D48");
   const [error, setError] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMsg, setAuthMsg] = useState<string | null>(null);
+
+  const syncStatus = useUiStore((s) => s.syncStatus);
+  const syncUserEmail = useUiStore((s) => s.syncUserEmail);
+  const pendingAuthChoiceUserId = useUiStore((s) => s.pendingAuthChoiceUserId);
+  const syncError = useUiStore((s) => s.syncError);
 
   const categoriesQuery = useDbQuery(
     (db) => listCategories(db, catType),
@@ -31,6 +52,12 @@ export default function SettingsScreen() {
   const outboxQuery = useDbQuery(
     (db) => getOutboxSummary(db),
     { pending: 0, sending: 0, failed: 0 },
+    [],
+    ["wallet", "category", "transaction", "budget"],
+  );
+  const failedOpsQuery = useDbQuery(
+    () => getRuntime().store.listFailedOutboxItems(),
+    [],
     [],
     ["wallet", "category", "transaction", "budget"],
   );
@@ -81,19 +108,59 @@ export default function SettingsScreen() {
     );
   };
 
+  const handleAuth = async (mode: "login" | "register") => {
+    setAuthMsg(null);
+    setAuthBusy(true);
+    try {
+      const outcome =
+        mode === "login"
+          ? await loginAndSync(authEmail, authPassword)
+          : await registerAndSync(authEmail, authPassword);
+      if (outcome === "needs_choice") {
+        setAuthMsg("Tài khoản đã có dữ liệu trên server. Hãy chọn Gộp hoặc Xóa dữ liệu local.");
+      }
+    } catch (err) {
+      setAuthMsg((err as Error).message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    const unsynced = await getUnsyncedCountForLogout();
+    if (unsynced > 0) {
+      Alert.alert(
+        "Còn dữ liệu chưa đồng bộ",
+        `Đang có ${unsynced} thay đổi chưa lên server. Nếu đăng xuất ngay, dữ liệu local chưa đồng bộ sẽ bị xóa khỏi máy.`,
+        [
+          { text: "Hủy", style: "cancel" },
+          {
+            text: "Vẫn đăng xuất",
+            style: "destructive",
+            onPress: () => {
+              void logoutAccount();
+            },
+          },
+        ],
+      );
+      return;
+    }
+    await logoutAccount();
+  };
+
   return (
     <ScreenContainer
-      title="Danh mục & Local"
+      title="Danh mục & Đồng bộ"
       rightAction={
         <PrimaryButton label="Thêm danh mục" icon="add" onPress={() => openModal(null, null)} />
       }
     >
       <Card>
         <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
-          Trạng thái Offline-first
+          Trạng thái Offline-first & Đồng bộ
         </Text>
         <Text style={[styles.meta, { color: t.textSecondary }]}>
-          Chế độ: Local-only (dùng đầy đủ khi tắt mạng)
+          Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"} · Trạng thái: {syncStatus}
         </Text>
         <Text style={[styles.meta, { color: t.textSecondary }]}>
           Device ID (SecureStore): {deviceId}
@@ -102,7 +169,107 @@ export default function SettingsScreen() {
           Outbox sẵn sàng sync: {outboxQuery.data.pending} pending · {outboxQuery.data.sending}{" "}
           sending · {outboxQuery.data.failed} failed
         </Text>
+        {syncStatus === "paused_clock_drift" ? (
+          <Text style={{ color: t.expense, fontWeight: "600", fontSize: 12 }}>
+            Đồng hồ thiết bị bị chậm hơn thực tế &gt; 24h: đã tạm dừng đẩy dữ liệu mới (outbox vẫn
+            an toàn). Chỉnh đúng giờ để tự đồng bộ lại.
+          </Text>
+        ) : null}
+        {syncError ? <Text style={{ color: t.expense, fontSize: 12 }}>{syncError}</Text> : null}
+
+        {pendingAuthChoiceUserId ? (
+          <View style={styles.authBox}>
+            <Text style={{ color: t.textPrimary, fontWeight: "600", fontSize: 13 }}>
+              Phát hiện dữ liệu cả trên máy và trên tài khoản:
+            </Text>
+            <View style={styles.chipRow}>
+              <PrimaryButton
+                label="Gộp vào tài khoản"
+                onPress={() => void resolveLoginConflictChoice("merge")}
+              />
+              <PrimaryButton
+                label="Xóa local & Tải từ server"
+                variant="danger"
+                onPress={() => void resolveLoginConflictChoice("discard")}
+              />
+            </View>
+          </View>
+        ) : syncUserEmail ? (
+          <View style={styles.chipRow}>
+            <PrimaryButton
+              label="Đồng bộ ngay"
+              icon="sync-outline"
+              onPress={() => void triggerSyncNow()}
+            />
+            <PrimaryButton
+              label="Đồng bộ lại toàn bộ"
+              variant="secondary"
+              onPress={() => void triggerFullResync()}
+            />
+            <PrimaryButton label="Đăng xuất" variant="danger" onPress={() => void handleLogout()} />
+          </View>
+        ) : (
+          <View style={styles.authBox}>
+            <FormField
+              label="Email"
+              value={authEmail}
+              onChangeText={setAuthEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              placeholder="you@example.com"
+            />
+            <FormField
+              label="Mật khẩu (tối thiểu 8 ký tự)"
+              value={authPassword}
+              onChangeText={setAuthPassword}
+              secureTextEntry
+              placeholder="••••••••"
+            />
+            {authMsg ? <Text style={{ color: t.expense, fontSize: 12 }}>{authMsg}</Text> : null}
+            <View style={styles.chipRow}>
+              <PrimaryButton
+                label={authBusy ? "Đang xử lý..." : "Đăng nhập"}
+                disabled={authBusy}
+                onPress={() => void handleAuth("login")}
+              />
+              <PrimaryButton
+                label="Đăng ký"
+                variant="secondary"
+                disabled={authBusy}
+                onPress={() => void handleAuth("register")}
+              />
+            </View>
+          </View>
+        )}
       </Card>
+
+      {failedOpsQuery.data.length > 0 ? (
+        <Card>
+          <Text style={[styles.sectionTitle, { color: t.expense }]}>
+            Mục đồng bộ bị từ chối ({failedOpsQuery.data.length})
+          </Text>
+          {failedOpsQuery.data.map((item) => (
+            <View key={item.opId} style={[styles.failedRow, { borderTopColor: t.border }]}>
+              <View style={styles.failedInfo}>
+                <Text style={{ color: t.textPrimary, fontWeight: "600" }}>{item.summary}</Text>
+                <Text style={{ color: t.expense, fontSize: 12 }}>{item.lastError}</Text>
+              </View>
+              <View style={styles.chipRow}>
+                <PrimaryButton
+                  label="Thử lại"
+                  variant="secondary"
+                  onPress={() => void retryFailedSyncOp(item.opId)}
+                />
+                <PrimaryButton
+                  label="Bỏ"
+                  variant="danger"
+                  onPress={() => void discardFailedSyncOp(item.opId)}
+                />
+              </View>
+            </View>
+          ))}
+        </Card>
+      ) : null}
 
       <View style={styles.chipRow}>
         {(["expense", "income"] as const).map((kind) => {
@@ -335,4 +502,11 @@ const styles = StyleSheet.create({
   modalBody: { padding: spacing.lg, gap: spacing.md },
   label: { fontSize: 13, fontWeight: "600" },
   colorSwatch: { width: 44, height: 44, borderRadius: 22 },
+  authBox: { gap: spacing.sm, marginTop: spacing.xs },
+  failedRow: {
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  failedInfo: { gap: 2 },
 });

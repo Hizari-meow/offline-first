@@ -174,6 +174,7 @@ export function TransactionFormModal({ visible, editing, wallets, categories, on
 
           <FormField
             label={`Số tiền (${selectedWallet?.currency ?? "VND"})`}
+            testID="input-tx-amount"
             value={amountInput}
             onChangeText={setAmountInput}
             keyboardType="decimal-pad"
@@ -321,6 +322,7 @@ export function TransactionFormModal({ visible, editing, wallets, categories, on
 
           <FormField
             label="Ghi chú"
+            testID="input-tx-note"
             value={note}
             onChangeText={setNote}
             placeholder="Cà phê sáng..."
@@ -331,6 +333,7 @@ export function TransactionFormModal({ visible, editing, wallets, categories, on
           <PrimaryButton
             label={submitting ? "Đang lưu..." : "Lưu giao dịch"}
             icon="checkmark-outline"
+            testID="btn-save-tx"
             disabled={submitting}
             onPress={() => void handleSave()}
           />

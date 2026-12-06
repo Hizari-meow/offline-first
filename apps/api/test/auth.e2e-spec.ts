@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -33,6 +34,15 @@ describe("Auth E2E (register, login, /me, refresh rotation + family reuse revoca
     expect(reg.body.user.email).toBe("Alice@Example.com");
     expect(reg.body.accessToken).toEqual(expect.any(String));
     expect(reg.body.refreshToken).toEqual(expect.any(String));
+
+    // Refresh token must ONLY be stored hashed (SHA-256) in refresh_tokens
+    const expectedHash = createHash("sha256").update(String(reg.body.refreshToken)).digest("hex");
+    const tokenRows = await ctx.prisma.refreshToken.findMany({
+      where: { userId: reg.body.user.id },
+    });
+    expect(tokenRows).toHaveLength(1);
+    expect(tokenRows[0]?.tokenHash).toBe(expectedHash);
+    expect(tokenRows[0]?.tokenHash).not.toBe(reg.body.refreshToken);
 
     const dbUser = await ctx.prisma.user.findUniqueOrThrow({
       where: { id: reg.body.user.id },

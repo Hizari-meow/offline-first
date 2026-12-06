@@ -8,6 +8,16 @@ import type { ClockPort } from "./clock";
 
 export type MutationOrigin = "user" | "seed" | "cascade";
 
+type LocalMutationListener = () => void;
+const mutationListeners = new Set<LocalMutationListener>();
+
+export function subscribeLocalMutations(listener: LocalMutationListener): () => void {
+  mutationListeners.add(listener);
+  return () => {
+    mutationListeners.delete(listener);
+  };
+}
+
 export interface MutateBatchItem {
   entity: EntityName;
   patch: Record<string, unknown> & { id?: string };
@@ -144,12 +154,12 @@ export async function mutateBatch(
   if (items.length === 0) return [];
   const ids: string[] = [];
   const touchedEntities = new Set<EntityName>();
+  let anyClockTouched = false;
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     let anyUserMutation = false;
-    let anyClockTouched = false;
 
     for (const item of items) {
       const res = await applyMutationInTxn(txn, clock, item, nowMs, nowIso);
@@ -176,6 +186,11 @@ export async function mutateBatch(
   });
 
   emitDbChanges(Array.from(touchedEntities));
+  if (anyClockTouched) {
+    for (const listener of mutationListeners) {
+      listener();
+    }
+  }
   return ids;
 }
 

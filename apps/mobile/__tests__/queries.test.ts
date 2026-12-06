@@ -39,7 +39,13 @@ describe("SQLite stats, balance, budget, and cursor queries (Part E)", () => {
         opening_balance_minor: 5_000_000,
         archived: false,
       });
-      await mutate(db, clock, "wallet", {
+      const wArchivedZero = await mutate(db, clock, "wallet", {
+        name: "Ví lưu trữ rỗng",
+        currency: "VND",
+        opening_balance_minor: 0,
+        archived: true,
+      });
+      const wArchivedNonZero = await mutate(db, clock, "wallet", {
         name: "Ví đã lưu trữ",
         currency: "VND",
         opening_balance_minor: 999_999,
@@ -179,13 +185,14 @@ describe("SQLite stats, balance, budget, and cursor queries (Part E)", () => {
         limit_minor: 400_000,
       });
 
-      // E1: Số dư ví
+      // E1: Số dư ví (ADR-0007 Phương án D: ví lưu trữ có số dư != 0 vẫn hiện và cộng vào tổng tài sản; ví lưu trữ rỗng bị ẩn mặc định)
       const balances = await listWalletBalances(db);
-      expect(balances).toHaveLength(2);
+      expect(balances.find((w) => w.id === wArchivedZero)).toBeUndefined();
+      expect(balances.find((w) => w.id === wArchivedNonZero)?.balance_minor).toBe(999_999);
       expect(balances.find((w) => w.id === wBank)?.balance_minor).toBe(14_000_000);
       expect(balances.find((w) => w.id === wCash)?.balance_minor).toBe(900_000);
       expect(summarizeBalancesByCurrency(balances)).toEqual([
-        { currency: "VND", total_minor: 14_900_000 },
+        { currency: "VND", total_minor: 15_899_999 },
       ]);
 
       // E2: Tổng quan tháng 2026-12

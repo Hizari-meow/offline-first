@@ -6,6 +6,6 @@ export interface ClockPort {
   snapshot(): string;
 }
 
-export function createClock(nodeId: string, now: () => number = Date.now): ClockPort {
+export function createClock(nodeId: string, now: () => number = Date.now): HybridLogicalClock {
   return new HybridLogicalClock(nodeId, now);
 }

@@ -133,5 +133,9 @@ describe("IDOR & Tenant Isolation HTTP E2E", () => {
         c.entity === "wallet" && c.record.id === walletA.id,
     );
     expect(walletRowA.record.name).toBe("Ví bí mật của A");
+
+    // 4. Hai user khác nhau gửi cùng op_id hoàn toàn độc lập không ảnh hưởng nhau (đã chứng minh với opId ...0001 ở trên!)
+    expect(pushSpoof.body.results[0].opId).toBe("01950000-0000-7000-8000-800000000001");
+    expect(pushSpoof.body.results[0].serverVersion).toBe(1);
   });
 });

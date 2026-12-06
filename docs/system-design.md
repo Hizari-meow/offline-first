@@ -1156,7 +1156,7 @@ Dựng `FakeServer` trong bộ nhớ (dùng chính `mergeRecord`) và hai `FakeS
 | 8 | Hai push đồng thời của cùng một user | Version tăng theo thứ tự commit, pull không sót |
 | 9 | Thiết bị mới đăng nhập | Pull từ 0 qua nhiều trang, đủ dữ liệu |
 | 10 | Hai thiết bị offline tạo chuỗi danh mục 3 cấp (`A <- B <- C`) hoặc chu trình (`A <-> B`), hoặc nhận `pull` thiếu thứ tự (con đến trang trước cha) | Không ghi đè dữ liệu lưu; chuẩn hóa lúc đọc (`resolveEffectiveCategoryParents` trong `ADR-0003`) tất định, lũy đẳng, hội tụ về cây tối đa 2 cấp và tự khôi phục quan hệ khi cha về đủ |
-| 11 | Xóa ví không có giao dịch ở máy A, máy B (offline) thêm giao dịch vào ví đó | Tombstone ví được giữ nguyên (không tự sống lại), server chấp nhận FK của ví thuộc user đó dù đã xóa mềm, giao dịch vẫn hiển thị và tính vào thống kê, màn số dư ví cảnh báo ví đã xóa có giao dịch để user chuyển ví (`ADR-0007 (Proposed)`) |
+| 11 | A lưu trữ ví (`archived = true`), B (offline) thêm giao dịch vào ví đó (`ADR-0007`) | Ví giữ `archived = true`, giao dịch hợp lệ 100% ở cả SQLite và PostgreSQL; ví lưu trữ có số dư `!= 0` vẫn hiện trong danh sách số dư và vẫn tính vào tổng tài sản |
 
 ```ts
 // ví dụ kịch bản 1 (rút gọn)
@@ -1566,9 +1566,9 @@ CREATE TABLE processed_ops (
 CREATE INDEX processed_ops_created_idx ON processed_ops(created_at);  -- để dọn định kỳ
 
 -- ───────── Dữ liệu nghiệp vụ ─────────
--- Lưu ý: Dùng khóa chính/khóa ngoại tổ hợp (user_id, id) theo ADR-0010 (Proposed)
+-- Lưu ý: Dùng khóa chính/khóa ngoại tổ hợp (user_id, id) theo ADR-0010 (Accepted)
 -- để cô lập tenant khi dùng seed UUID v5 tất định và chống IDOR ở tầng DB.
--- categories.parent_id KHÔNG đặt FK cứng theo ADR-0009 (Proposed); chuẩn hóa lúc đọc ở client.
+-- categories.parent_id KHÔNG đặt FK cứng theo ADR-0009 (Accepted); chuẩn hóa lúc đọc ở client.
 CREATE TABLE wallets (
   id                     uuid NOT NULL,                             -- UUID v7 (hoặc seed UUID v5)
   user_id                uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

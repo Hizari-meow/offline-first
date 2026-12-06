@@ -12,7 +12,7 @@ import {
 import { formatMoney, parseMoneyInput } from "../../src/domain";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
 import { TransactionFormModal } from "../../src/features/transactions/components/TransactionFormModal";
-import { deleteWallet, saveWallet, setWalletArchived } from "../../src/features/wallets/actions";
+import { saveWallet, setWalletArchived } from "../../src/features/wallets/actions";
 import { useUiStore } from "../../src/store/ui-store";
 import {
   Card,
@@ -37,7 +37,6 @@ export default function OverviewScreen() {
   const [walletCurrency, setWalletCurrency] = useState("VND");
   const [walletOpening, setWalletOpening] = useState("0");
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const walletsQuery = useDbQuery(
     (db) => listWalletBalances(db, { includeArchived: true }),
@@ -53,7 +52,9 @@ export default function OverviewScreen() {
     ["transaction"],
   );
 
-  const visibleWallets = walletsQuery.data.filter((w) => showArchived || !w.archived);
+  const visibleWallets = walletsQuery.data.filter(
+    (w) => showArchived || !w.archived || w.balance_minor !== 0,
+  );
   const totals = summarizeBalancesByCurrency(walletsQuery.data);
 
   const openWalletModal = (wallet: WalletBalance | null) => {
@@ -82,20 +83,16 @@ export default function OverviewScreen() {
     }
   };
 
-  const handleDeleteWallet = async (walletId: string) => {
-    setActionError(null);
-    try {
-      await deleteWallet(walletId);
-    } catch (err) {
-      setActionError((err as Error).message);
-    }
-  };
-
   return (
     <ScreenContainer
       title="Tổng quan & Ví"
       rightAction={
-        <PrimaryButton label="Ghi nhanh" icon="add" onPress={() => setTxModalVisible(true)} />
+        <PrimaryButton
+          label="Ghi nhanh"
+          icon="add"
+          testID="btn-quick-add"
+          onPress={() => setTxModalVisible(true)}
+        />
       }
     >
       <Card>
@@ -161,10 +158,6 @@ export default function OverviewScreen() {
         </View>
       </View>
 
-      {actionError ? (
-        <Text style={{ color: t.expense, fontWeight: "600" }}>{actionError}</Text>
-      ) : null}
-
       {visibleWallets.length === 0 ? (
         <EmptyState
           icon="wallet-outline"
@@ -203,15 +196,6 @@ export default function OverviewScreen() {
               >
                 <Ionicons name="archive-outline" size={16} color={t.textPrimary} />
                 <Text style={{ color: t.textPrimary }}>{w.archived ? "Khôi phục" : "Lưu trữ"}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Xóa ví ${w.name}`}
-                onPress={() => void handleDeleteWallet(w.id)}
-                style={[styles.miniBtn, { borderColor: t.border }]}
-              >
-                <Ionicons name="trash-outline" size={16} color={t.expense} />
-                <Text style={{ color: t.expense }}>Xóa</Text>
               </Pressable>
             </View>
           </Card>

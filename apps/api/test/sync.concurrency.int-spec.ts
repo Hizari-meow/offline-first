@@ -60,5 +60,13 @@ describe("SyncService concurrency integration (per-user locked counter)", () => 
 
     const pulled = await sync.pull(user.id, 0, 50);
     expect(pulled.changes.map((c) => c.record.server_version)).toEqual([1, 2, 3, 4, 5, 6]);
+
+    // Pull từ mọi cursor trung gian đều trả đủ phần đuôi không hở
+    for (let cursor = 0; cursor <= 6; cursor += 1) {
+      const tail = await sync.pull(user.id, cursor, 50);
+      expect(tail.changes.map((c) => c.record.server_version)).toEqual(
+        [1, 2, 3, 4, 5, 6].filter((v) => v > cursor),
+      );
+    }
   });
 });

@@ -1,8 +1,8 @@
 # ADR-0009: Không đặt Foreign Key cho `categories.parent_id` ở PostgreSQL
 
-- **Trạng thái:** Proposed
+- **Trạng thái:** Accepted
 - **Ngày:** 2026-12-06
-- **Người quyết định:** Tech Lead / Architect & Backend Engineer (chờ Project Owner duyệt)
+- **Người quyết định:** Tech Lead / Architect, Backend Engineer & Project Owner (duyệt 2026-12-06)
 
 ## Bối cảnh
 

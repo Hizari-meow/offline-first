@@ -1,8 +1,8 @@
 # ADR-0007: Chính sách vòng đời ví (Lưu trữ thay vì Xóa) trước xung đột đa thiết bị
 
-- **Trạng thái:** Proposed
+- **Trạng thái:** Accepted
 - **Ngày:** 2026-12-06
-- **Người quyết định:** Tech Lead / Architect (cập nhật Phương án D; chờ Project Owner chốt)
+- **Người quyết định:** Tech Lead / Architect (đề xuất Phương án D) & Project Owner (duyệt 2026-12-06)
 
 ## Bối cảnh
 

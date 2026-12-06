@@ -34,5 +34,6 @@ export function getSecureStore(): SecureStoreAdapter {
   return {
     getItemAsync: (key) => SecureStore.getItemAsync(key),
     setItemAsync: (key, value) => SecureStore.setItemAsync(key, value),
+    deleteItemAsync: (key) => SecureStore.deleteItemAsync(key),
   };
 }

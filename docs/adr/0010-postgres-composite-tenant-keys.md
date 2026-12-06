@@ -1,8 +1,8 @@
 # ADR-0010: Dùng khóa chính và khóa ngoại tổ hợp `(user_id, id)` trên PostgreSQL
 
-- **Trạng thái:** Proposed
+- **Trạng thái:** Accepted
 - **Ngày:** 2026-12-06
-- **Người quyết định:** Tech Lead / Architect & Backend Engineer (chờ Project Owner chốt)
+- **Người quyết định:** Tech Lead / Architect, Backend Engineer & Project Owner (duyệt 2026-12-06)
 
 ## Bối cảnh
 
@@ -38,3 +38,12 @@ Nếu DDL PostgreSQL trong tài liệu thiết kế ban đầu đặt `id uuid P
 ## Đánh đổi
 
 - Mọi truy vấn upsert/find theo thực thể ở `EntityRepo` đều phải truyền đủ cặp `(user_id, id)` — đây chính xác là kỷ luật chống IDOR bắt buộc của hệ thống.
+
+## Bảo đảm thứ tự seed mặc định UUID v5 trước giao dịch (`outbox` & Adopt)
+
+Vì PostgreSQL dùng khóa ngoại tổ hợp `(user_id, wallet_id) REFERENCES wallets(user_id, id)` và `(user_id, category_id) REFERENCES categories(user_id, id)`, toàn bộ ví/danh mục seed UUID v5 mà giao dịch người dùng trỏ vào **bắt buộc phải được đẩy lên server trước (hoặc trong cùng transaction `push` theo thứ tự ưu tiên)**. Hệ thống bảo đảm bất biến này qua 4 lớp:
+
+1. `seedDefaults()` (`apps/mobile/src/db/seed.ts`) chạy qua `mutateBatch(...)` nên **8 bản ghi seed mặc định** (1 ví `Tiền mặt` + 7 danh mục) đều được ghi vào bảng `outbox` ngay khi khởi tạo app offline.
+2. Khi chạy `Adopt` hoặc `Merge` sau lúc đăng ký/đăng nhập (`ADR-0006`), hàm `ensureUnpushedRecordsInOutbox()` kiểm tra và bổ sung vào `outbox` bất kỳ bản ghi seed/local nào có `server_version IS NULL` mà chưa có dòng chờ đẩy trong `outbox`.
+3. `sqliteStore.takePendingOps(limit)` sắp xếp theo thứ tự thực thể `wallet -> category -> budget -> transaction` rồi mới tới `created_at ASC`.
+4. Phía server `SyncService.push()` cũng sắp xếp lại từng lô theo `wallet -> category -> budget -> transaction` trước khi chạy kiểm tra tham chiếu & upsert vào Postgres.

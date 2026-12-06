@@ -29,21 +29,35 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
   ): Promise<ThrottlerStorageRecord> {
     const windowMs = Math.max(1000, blockDuration > 0 ? Math.max(ttl, blockDuration) : ttl);
     const redisKey = `throttle:${throttlerName}:${key}`;
-    const raw = (await this.redis.getClient().eval(INCREMENT_LUA, 1, redisKey, windowMs)) as [
-      number | string,
-      number | string,
-    ];
 
-    const totalHits = Number(raw[0]);
-    const pttlMs = Math.max(1, Number(raw[1]));
-    const timeToExpire = Math.ceil(pttlMs / 1000);
-    const isBlocked = totalHits > limit;
+    try {
+      const raw = (await this.redis.getClient().eval(INCREMENT_LUA, 1, redisKey, windowMs)) as [
+        number | string,
+        number | string,
+      ];
 
-    return {
-      totalHits,
-      timeToExpire,
-      isBlocked,
-      timeToBlockExpire: isBlocked ? timeToExpire : 0,
-    };
+      const totalHits = Number(raw[0]);
+      const pttlMs = Math.max(1, Number(raw[1]));
+      const timeToExpire = Math.ceil(pttlMs / 1000);
+      const isBlocked = totalHits > limit;
+
+      return {
+        totalHits,
+        timeToExpire,
+        isBlocked,
+        timeToBlockExpire: isBlocked ? timeToExpire : 0,
+      };
+    } catch (err) {
+      // ADR-0011 (Proposed): Fail-open khi Redis mất kết nối để không làm tê liệt auth/sync, nhưng log cảnh báo ngay.
+      console.warn(
+        `[rate-limit] Redis unavailable, failing open (${throttlerName}): ${(err as Error).message}`,
+      );
+      return {
+        totalHits: 1,
+        timeToExpire: Math.max(1, Math.ceil(windowMs / 1000)),
+        isBlocked: false,
+        timeToBlockExpire: 0,
+      };
+    }
   }
 }

@@ -1,4 +1,3 @@
-import { countLiveTransactionsForWallet } from "../../db/queries";
 import type { DbClient } from "../../db/types";
 import type { ClockPort } from "../../sync/clock";
 import { mutate } from "../../sync/mutate";
@@ -54,17 +53,4 @@ export async function setWalletArchived(
   ctx: ActionContext = getRuntime(),
 ): Promise<string> {
   return mutate(ctx.db, ctx.clock, "wallet", { id: walletId, archived }, { origin: "user" });
-}
-
-export async function deleteWallet(
-  walletId: string,
-  ctx: ActionContext = getRuntime(),
-): Promise<string> {
-  const txCount = await countLiveTransactionsForWallet(ctx.db, walletId);
-  if (txCount > 0) {
-    throw new Error(
-      `Ví đang có ${txCount} giao dịch. Hãy dùng Lưu trữ (archive) thay vì xóa để bảo toàn lịch sử.`,
-    );
-  }
-  return mutate(ctx.db, ctx.clock, "wallet", { id: walletId }, { remove: true, origin: "user" });
 }

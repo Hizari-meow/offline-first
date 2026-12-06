@@ -1,0 +1,27 @@
+appId: com.hizarimeow.expensetracker
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Tổng quan & Ví"
+- assertVisible: "Tiền mặt"
+- tapOn:
+    id: "btn-quick-add"
+- assertVisible: "Thêm giao dịch"
+- tapOn:
+    id: "input-tx-amount"
+- inputText: "50000"
+- tapOn:
+    id: "input-tx-note"
+- inputText: "Ca phe Maestro"
+- hideKeyboard
+- tapOn:
+    id: "btn-save-tx"
+- assertVisible: ".*50[.,]000.*"
+- stopApp
+- launchApp:
+    clearState: false
+- assertVisible: ".*50[.,]000.*"
+- tapOn: "Giao dịch"
+- assertVisible: "Ca phe Maestro"
+- tapOn: "Danh mục"
+- assertVisible: ".*pending.*"

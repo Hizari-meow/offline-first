@@ -1,0 +1,338 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { getOutboxSummary, listCategories, type CategoryItem } from "../../src/db/queries";
+import type { CategoryType } from "../../src/domain";
+import { deleteCategory, saveCategory } from "../../src/features/categories/actions";
+import { useDbQuery } from "../../src/features/shared/useDbQuery";
+import { getRuntime } from "../../src/sync/runtime";
+import { Card, FormField, PrimaryButton, ScreenContainer } from "../../src/ui/components";
+import { radius, spacing, useTheme } from "../../src/ui/theme";
+
+const CATEGORY_COLORS = ["#E11D48", "#F97316", "#D97706", "#059669", "#0284C7", "#0D9488"];
+
+export default function SettingsScreen() {
+  const t = useTheme();
+  const [catType, setCatType] = useState<CategoryType>("expense");
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editing, setEditing] = useState<CategoryItem | null>(null);
+  const [name, setName] = useState("");
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [color, setColor] = useState(CATEGORY_COLORS[0] ?? "#E11D48");
+  const [error, setError] = useState<string | null>(null);
+
+  const categoriesQuery = useDbQuery(
+    (db) => listCategories(db, catType),
+    [],
+    [catType],
+    ["category"],
+  );
+  const outboxQuery = useDbQuery(
+    (db) => getOutboxSummary(db),
+    { pending: 0, sending: 0, failed: 0 },
+    [],
+    ["wallet", "category", "transaction", "budget"],
+  );
+
+  const rootCategories = categoriesQuery.data.filter((c) => c.parent_id === null);
+  const deviceId = getRuntime().deviceId;
+
+  const openModal = (cat: CategoryItem | null, defaultParentId: string | null = null) => {
+    setEditing(cat);
+    setName(cat?.name ?? "");
+    setParentId(cat ? cat.parent_id : defaultParentId);
+    setColor(cat?.color ?? CATEGORY_COLORS[0] ?? "#E11D48");
+    setError(null);
+    setModalVisible(true);
+  };
+
+  const handleSave = async () => {
+    setError(null);
+    try {
+      await saveCategory({
+        id: editing?.id,
+        name,
+        type: catType,
+        parent_id: parentId,
+        color,
+        icon: editing?.icon ?? "pricetag-outline",
+      });
+      setModalVisible(false);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const confirmDelete = (cat: CategoryItem) => {
+    Alert.alert(
+      `Xóa danh mục "${cat.name}"?`,
+      "Giao dịch đang dùng danh mục này sẽ chuyển về 'Chưa phân loại'. Danh mục con (nếu có) sẽ tách lên cấp 1 và ngân sách gắn danh mục này sẽ bị xóa.",
+      [
+        { text: "Hủy", style: "cancel" },
+        {
+          text: "Xóa",
+          style: "destructive",
+          onPress: () => {
+            void deleteCategory(cat.id);
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <ScreenContainer
+      title="Danh mục & Local"
+      rightAction={
+        <PrimaryButton label="Thêm danh mục" icon="add" onPress={() => openModal(null, null)} />
+      }
+    >
+      <Card>
+        <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
+          Trạng thái Offline-first
+        </Text>
+        <Text style={[styles.meta, { color: t.textSecondary }]}>
+          Chế độ: Local-only (dùng đầy đủ khi tắt mạng)
+        </Text>
+        <Text style={[styles.meta, { color: t.textSecondary }]}>
+          Device ID (SecureStore): {deviceId}
+        </Text>
+        <Text style={[styles.meta, { color: t.textSecondary }]}>
+          Outbox sẵn sàng sync: {outboxQuery.data.pending} pending · {outboxQuery.data.sending}{" "}
+          sending · {outboxQuery.data.failed} failed
+        </Text>
+      </Card>
+
+      <View style={styles.chipRow}>
+        {(["expense", "income"] as const).map((kind) => {
+          const active = catType === kind;
+          return (
+            <Pressable
+              key={kind}
+              accessibilityRole="button"
+              accessibilityLabel={kind === "expense" ? "Danh mục chi" : "Danh mục thu"}
+              onPress={() => setCatType(kind)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? t.accent : t.surface,
+                  borderColor: active ? t.accent : t.border,
+                },
+              ]}
+            >
+              <Text style={{ color: active ? "#FFFFFF" : t.textPrimary, fontWeight: "600" }}>
+                {kind === "expense" ? "Chi tiêu" : "Thu nhập"}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {rootCategories.map((root) => {
+        const children = categoriesQuery.data.filter((c) => c.parent_id === root.id);
+        return (
+          <Card key={root.id}>
+            <View style={styles.rowBetween}>
+              <View style={styles.catLabel}>
+                <View style={[styles.dot, { backgroundColor: root.color ?? t.accent }]} />
+                <Text style={[styles.rootName, { color: t.textPrimary }]}>{root.name}</Text>
+              </View>
+              <View style={styles.actions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Thêm mục con cho ${root.name}`}
+                  onPress={() => openModal(null, root.id)}
+                  style={styles.iconBtn}
+                >
+                  <Ionicons name="add-circle-outline" size={20} color={t.accent} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sửa ${root.name}`}
+                  onPress={() => openModal(root)}
+                  style={styles.iconBtn}
+                >
+                  <Ionicons name="create-outline" size={20} color={t.textPrimary} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xóa ${root.name}`}
+                  onPress={() => confirmDelete(root)}
+                  style={styles.iconBtn}
+                >
+                  <Ionicons name="trash-outline" size={20} color={t.expense} />
+                </Pressable>
+              </View>
+            </View>
+
+            {children.map((child) => (
+              <View key={child.id} style={[styles.childRow, { borderTopColor: t.border }]}>
+                <View style={styles.catLabel}>
+                  <View style={[styles.dot, { backgroundColor: child.color ?? t.accent }]} />
+                  <Text style={{ color: t.textSecondary }}>↳ {child.name}</Text>
+                </View>
+                <View style={styles.actions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sửa ${child.name}`}
+                    onPress={() => openModal(child)}
+                    style={styles.iconBtn}
+                  >
+                    <Ionicons name="create-outline" size={18} color={t.textPrimary} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xóa ${child.name}`}
+                    onPress={() => confirmDelete(child)}
+                    style={styles.iconBtn}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={t.expense} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </Card>
+        );
+      })}
+
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <SafeAreaView style={[styles.modalSafe, { backgroundColor: t.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: t.border }]}>
+            <Text style={[styles.modalTitle, { color: t.textPrimary }]}>
+              {editing ? "Sửa danh mục" : "Thêm danh mục"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng"
+              onPress={() => setModalVisible(false)}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="close" size={24} color={t.textPrimary} />
+            </Pressable>
+          </View>
+          <View style={styles.modalBody}>
+            <FormField
+              label="Tên danh mục"
+              value={name}
+              onChangeText={setName}
+              placeholder="Ăn trưa"
+            />
+            <Text style={[styles.label, { color: t.textSecondary }]}>
+              Danh mục cha (tối đa 2 cấp)
+            </Text>
+            <View style={styles.chipRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cấp 1 (không có cha)"
+                onPress={() => setParentId(null)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: parentId === null ? t.accent : t.surfaceMuted,
+                    borderColor: parentId === null ? t.accent : t.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: parentId === null ? "#FFFFFF" : t.textPrimary }}>
+                  Cấp 1 (Gốc)
+                </Text>
+              </Pressable>
+              {rootCategories
+                .filter((r) => r.id !== editing?.id)
+                .map((r) => {
+                  const active = parentId === r.id;
+                  return (
+                    <Pressable
+                      key={r.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Con của ${r.name}`}
+                      onPress={() => setParentId(r.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? t.accent : t.surfaceMuted,
+                          borderColor: active ? t.accent : t.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>{r.name}</Text>
+                    </Pressable>
+                  );
+                })}
+            </View>
+            <Text style={[styles.label, { color: t.textSecondary }]}>Màu nhận diện</Text>
+            <View style={styles.chipRow}>
+              {CATEGORY_COLORS.map((hex) => (
+                <Pressable
+                  key={hex}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chọn màu ${hex}`}
+                  onPress={() => setColor(hex)}
+                  style={[
+                    styles.colorSwatch,
+                    {
+                      backgroundColor: hex,
+                      borderWidth: color === hex ? 3 : 0,
+                      borderColor: t.textPrimary,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            {error ? <Text style={{ color: t.expense, fontWeight: "600" }}>{error}</Text> : null}
+            <PrimaryButton
+              label="Lưu danh mục"
+              icon="checkmark-outline"
+              onPress={() => void handleSave()}
+            />
+          </View>
+        </SafeAreaView>
+      </Modal>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  sectionTitle: { fontSize: 16, fontWeight: "700" },
+  meta: { fontSize: 12, fontVariant: ["tabular-nums"] },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    justifyContent: "center",
+  },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  catLabel: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+  rootName: { fontSize: 15, fontWeight: "700" },
+  actions: { flexDirection: "row", alignItems: "center" },
+  iconBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  childRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingTop: spacing.xs,
+    marginTop: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  modalSafe: { flex: 1 },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  modalTitle: { fontSize: 18, fontWeight: "700" },
+  modalBody: { padding: spacing.lg, gap: spacing.md },
+  label: { fontSize: 13, fontWeight: "600" },
+  colorSwatch: { width: 44, height: 44, borderRadius: 22 },
+});

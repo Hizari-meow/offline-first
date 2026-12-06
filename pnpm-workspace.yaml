@@ -4,8 +4,12 @@ packages:
 
 allowBuilds:
   "@parcel/watcher": true
+  "@prisma/client": true
+  "@prisma/engines": true
   "@swc/core": true
+  argon2: true
   esbuild: true
+  prisma: true
 
 overrides:
   react-dom: "19.3.0"

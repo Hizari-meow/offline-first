@@ -7,24 +7,37 @@ on:
 
 jobs:
   check:
-    name: Lint, Typecheck, Test & Postgres
+    name: Lint, Typecheck, Test, Postgres & Redis
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: "pnpm"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Start Postgres & Redis via Docker Compose
+        run: |
+          sudo systemctl stop postgresql redis-server || true
+          docker compose config >/dev/null
+          docker compose up -d --wait
+          docker compose exec -T db psql -U expense -d expense -c "SELECT 1;"
+          docker compose exec -T redis redis-cli ping
+
+      - name: Deploy Prisma migrations
+        env:
+          DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+        run: pnpm --filter api prisma:deploy
 
       - name: Format check
         run: pnpm format:check
@@ -36,14 +49,12 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
+        env:
+          DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci_test_jwt_secret_at_least_32_characters_long
+          TRUST_PROXY: "false"
         run: pnpm test
-
-      - name: Verify Postgres via Docker Compose
-        run: |
-          sudo systemctl stop postgresql || true
-          docker compose config >/dev/null
-          docker compose up -d --wait
-          docker compose exec -T db psql -U expense -d expense -c "SELECT 1;"
 
       - name: Tear down Docker Compose
         if: always()

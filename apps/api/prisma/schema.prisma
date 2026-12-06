@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.Citext
+  passwordHash String   @map("password_hash")
+  timezone     String   @default("Asia/Ho_Chi_Minh")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  devices       Device[]
+  refreshTokens RefreshToken[]
+  syncCounter   UserSyncCounter?
+  processedOps  ProcessedOp[]
+  wallets       Wallet[]
+  categories    Category[]
+  transactions  Transaction[]
+  budgets       Budget[]
+
+  @@map("users")
+}
+
+model Device {
+  userId            String   @map("user_id") @db.Uuid
+  id                String   @db.Uuid
+  platform          String
+  pushToken         String?  @map("push_token")
+  lastPulledVersion BigInt   @default(0) @map("last_pulled_version")
+  lastSeenAt        DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId], map: "devices_user_idx")
+  @@map("devices")
+}
+
+model RefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  familyId   String    @map("family_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBy String?   @map("replaced_by") @db.Uuid
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replaced RefreshToken?  @relation("RefreshTokenChain", fields: [replacedBy], references: [id])
+  next     RefreshToken[] @relation("RefreshTokenChain")
+
+  @@index([userId, familyId], map: "refresh_tokens_user_idx")
+  @@map("refresh_tokens")
+}
+
+model UserSyncCounter {
+  userId      String @id @map("user_id") @db.Uuid
+  lastVersion BigInt @default(0) @map("last_version")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_sync_counters")
+}
+
+model ProcessedOp {
+  userId    String   @map("user_id") @db.Uuid
+  opId      String   @map("op_id") @db.Uuid
+  result    Json     @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, opId])
+  @@index([createdAt], map: "processed_ops_created_idx")
+  @@map("processed_ops")
+}
+
+model Wallet {
+  userId              String    @map("user_id") @db.Uuid
+  id                  String    @db.Uuid
+  name                String
+  currency            String    @db.Char(3)
+  openingBalanceMinor BigInt    @default(0) @map("opening_balance_minor")
+  archived            Boolean   @default(false)
+  fieldClock          Json      @default("{}") @map("field_clock") @db.JsonB
+  createdAt           DateTime  @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+  serverVersion       BigInt    @map("server_version")
+
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceTransactions   Transaction[] @relation("WalletSourceTx")
+  incomingTransactions Transaction[] @relation("WalletDestTx")
+
+  @@id([userId, id])
+  @@index([userId, serverVersion], map: "wallets_sync_idx")
+  @@map("wallets")
+}
+
+model Category {
+  userId        String    @map("user_id") @db.Uuid
+  id            String    @db.Uuid
+  parentId      String?   @map("parent_id") @db.Uuid
+  name          String
+  type          String
+  icon          String?
+  color         String?
+  fieldClock    Json      @default("{}") @map("field_clock") @db.JsonB
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  serverVersion BigInt    @map("server_version")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@id([userId, id])
+  @@index([userId, serverVersion], map: "categories_sync_idx")
+  @@index([userId, parentId], map: "categories_parent_idx")
+  @@map("categories")
+}
+
+model Transaction {
+  userId            String    @map("user_id") @db.Uuid
+  id                String    @db.Uuid
+  walletId          String    @map("wallet_id") @db.Uuid
+  toWalletId        String?   @map("to_wallet_id") @db.Uuid
+  categoryId        String?   @map("category_id") @db.Uuid
+  type              String
+  amountMinor       BigInt    @map("amount_minor")
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  occurredLocalDate DateTime  @map("occurred_local_date") @db.Date
+  note              String?
+  fieldClock        Json      @default("{}") @map("field_clock") @db.JsonB
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  serverVersion     BigInt    @map("server_version")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet   Wallet    @relation("WalletSourceTx", fields: [userId, walletId], references: [userId, id])
+  toWallet Wallet?   @relation("WalletDestTx", fields: [userId, toWalletId], references: [userId, id])
+  category Category? @relation(fields: [userId, categoryId], references: [userId, id])
+
+  @@id([userId, id])
+  @@index([userId, serverVersion], map: "transactions_sync_idx")
+  @@map("transactions")
+}
+
+model Budget {
+  userId        String    @map("user_id") @db.Uuid
+  id            String    @db.Uuid
+  categoryId    String    @map("category_id") @db.Uuid
+  period        String
+  limitMinor    BigInt    @map("limit_minor")
+  fieldClock    Json      @default("{}") @map("field_clock") @db.JsonB
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  serverVersion BigInt    @map("server_version")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [userId, categoryId], references: [userId, id])
+
+  @@id([userId, id])
+  @@index([userId, serverVersion], map: "budgets_sync_idx")
+  @@map("budgets")
+}

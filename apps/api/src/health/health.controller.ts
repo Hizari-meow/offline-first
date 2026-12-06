@@ -1,13 +1,14 @@
 import { Controller, Get } from "@nestjs/common";
+import { SkipThrottle } from "@nestjs/throttler";
 import { HealthService, type HealthStatus } from "./health.service";
 
 @Controller("health")
+@SkipThrottle()
 export class HealthController {
-  // Inject trực tiếp qua kiểu TypeScript (không dùng @Inject) để kiểm chứng emitDecoratorMetadata
   constructor(private readonly healthService: HealthService) {}
 
   @Get()
-  getHealth(): HealthStatus {
+  getHealth(): Promise<HealthStatus> {
     return this.healthService.getStatus();
   }
 }

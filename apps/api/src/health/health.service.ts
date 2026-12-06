@@ -1,8 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { ENTITY_NAMES, SYNC_CORE_VERSION, isEntityName, type EntityName } from "sync-core";
+import { PrismaService } from "../prisma/prisma.service";
+import { RedisService } from "../redis/redis.service";
 
 export interface HealthStatus {
   status: "ok";
+  db: "up";
+  redis: "up";
   syncCoreVersion: string;
   entities: EntityName[];
   transactionValid: boolean;
@@ -10,9 +14,19 @@ export interface HealthStatus {
 
 @Injectable()
 export class HealthService {
-  getStatus(): HealthStatus {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  async getStatus(): Promise<HealthStatus> {
+    await this.prisma.$queryRaw`SELECT 1`;
+    await this.redis.ping();
+
     return {
       status: "ok",
+      db: "up",
+      redis: "up",
       syncCoreVersion: SYNC_CORE_VERSION,
       entities: [...ENTITY_NAMES],
       transactionValid: isEntityName("transaction"),

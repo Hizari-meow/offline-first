@@ -35,11 +35,21 @@ set -e
 cat .maestro-debug/maestro.log
 
 if [ "$RC" -ne 0 ]; then
-  "$ADB" logcat -d -t 250 >.maestro-debug/logcat.txt || true
+  "$ADB" logcat -d -t 500 >.maestro-debug/logcat.txt || true
   "$ADB" exec-out screencap -p >.maestro-debug/screen.png || true
+  "$ADB" shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  "$ADB" shell cat /data/local/tmp/ui.xml >.maestro-debug/ui.xml 2>/dev/null || true
   cp -R "$HOME/.maestro/tests" .maestro-debug/tests 2>/dev/null || true
+  UI_SUMMARY=$(python3 -c '
+import re, sys
+xml = open(".maestro-debug/ui.xml", errors="ignore").read() if __import__("os").path.exists(".maestro-debug/ui.xml") else ""
+vals = [m for m in re.findall(r"(?:text|content-desc|resource-id)=\"([^\"]+)\"", xml) if m.strip()]
+print(" | ".join(vals[:40]))
+' 2>/dev/null || true)
+  APP_LOG=$(grep -iE 'ReactNative|Expo|SQLite|SecureStore|expensetracker|AndroidRuntime|FATAL|chromium|libc' .maestro-debug/logcat.txt | tail -n 12 | tr '\n' ' ' | cut -c1-900 || true)
+  FOCUS_WIN=$("$ADB" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tr '\n' ' ' | cut -c1-400 || true)
   echo "::error::MAESTRO_HEAD(rc=$RC) :: $(head -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
-  echo "::error::MAESTRO_FAIL(rc=$RC) :: $(tail -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
-  echo "::error::LOGCAT_ERR :: $(grep -iE 'AndroidRuntime|ReactNativeJS|FATAL|Exception|Sqlite' .maestro-debug/logcat.txt | tail -n 8 | tr '\n' ' ' | cut -c1-900)"
+  echo "::error::UI_DUMP :: ${FOCUS_WIN} :: ${UI_SUMMARY:0:700}"
+  echo "::error::APP_LOG :: ${APP_LOG}"
   exit "$RC"
 fi

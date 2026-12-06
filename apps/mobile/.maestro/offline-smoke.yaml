@@ -4,6 +4,9 @@ appId: com.hizarimeow.expensetracker
     clearState: true
     permissions:
       all: unset
+- tapOn:
+    id: "android:id/aerr_close"
+    optional: true
 - extendedWaitUntil:
     visible: "Tổng quan & Ví"
     timeout: 25000
@@ -31,6 +34,9 @@ appId: com.hizarimeow.expensetracker
     clearState: false
     permissions:
       all: unset
+- tapOn:
+    id: "android:id/aerr_close"
+    optional: true
 - extendedWaitUntil:
     visible: "Tổng quan & Ví"
     timeout: 25000

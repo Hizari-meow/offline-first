@@ -12,6 +12,9 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 
+"$ADB" shell settings put secure anr_show_background 0 || true
+sleep 10
+"$ADB" shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 "$ADB" shell input keyevent 82 || true
 "$ADB" shell settings put global verifier_verify_adb_installs 0 || true
 

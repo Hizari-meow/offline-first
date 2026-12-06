@@ -13,6 +13,7 @@ for _ in $(seq 1 45); do
 done
 
 "$ADB" shell input keyevent 82 || true
+"$ADB" shell settings put global verifier_verify_adb_installs 0 || true
 
 if ! "$ADB" install -r -t apps/mobile/android/app/build/outputs/apk/release/app-release.apk >.maestro-debug/adb-install.log 2>&1; then
   cat .maestro-debug/adb-install.log
@@ -37,7 +38,8 @@ if [ "$RC" -ne 0 ]; then
   "$ADB" logcat -d -t 250 >.maestro-debug/logcat.txt || true
   "$ADB" exec-out screencap -p >.maestro-debug/screen.png || true
   cp -R "$HOME/.maestro/tests" .maestro-debug/tests 2>/dev/null || true
-  echo "::error::MAESTRO_FAIL(rc=$RC) :: $(tail -n 25 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
+  echo "::error::MAESTRO_HEAD(rc=$RC) :: $(head -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
+  echo "::error::MAESTRO_FAIL(rc=$RC) :: $(tail -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
   echo "::error::LOGCAT_ERR :: $(grep -iE 'AndroidRuntime|ReactNativeJS|FATAL|Exception|Sqlite' .maestro-debug/logcat.txt | tail -n 8 | tr '\n' ' ' | cut -c1-900)"
   exit "$RC"
 fi

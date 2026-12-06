@@ -2,6 +2,8 @@ appId: com.hizarimeow.expensetracker
 ---
 - launchApp:
     clearState: true
+    permissions:
+      all: unset
 - extendedWaitUntil:
     visible: "Tổng quan & Ví"
     timeout: 25000
@@ -27,6 +29,8 @@ appId: com.hizarimeow.expensetracker
 - stopApp
 - launchApp:
     clearState: false
+    permissions:
+      all: unset
 - extendedWaitUntil:
     visible: "Tổng quan & Ví"
     timeout: 25000

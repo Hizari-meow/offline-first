@@ -1,52 +1,54 @@
-# ADR-0007: Hành vi khi máy A xóa ví rỗng đồng thời máy B (offline) thêm giao dịch vào ví đó
+# ADR-0007: Chính sách vòng đời ví (Lưu trữ thay vì Xóa) trước xung đột đa thiết bị
 
 - **Trạng thái:** Proposed
 - **Ngày:** 2026-12-06
-- **Người quyết định:** Tech Lead / Architect (chờ xác nhận từ Project Owner)
+- **Người quyết định:** Tech Lead / Architect (cập nhật Phương án D; chờ Project Owner chốt)
 
 ## Bối cảnh
 
 Xét kịch bản đa thiết bị (Kịch bản #11 tại mục B8 của `docs/system-design.md`):
 
-1. Cả hai thiết bị A và B đã đồng bộ ví `W` (hiện không có giao dịch nào).
-2. Máy A xóa ví `W` (soft-delete: `W.deleted_at = T_a`) vì thấy ví rỗng.
-3. Trong lúc mất mạng (chưa nhận thay đổi xóa `W`), máy B tạo giao dịch `TX` hợp lệ tại thời điểm đó với `TX.wallet_id = W.id` (hoặc `TX.to_wallet_id = W.id`).
-4. Cả hai đồng bộ qua server.
+1. Hai thiết bị A và B đã đồng bộ ví `W` (chưa có giao dịch).
+2. Máy A thao tác trên ví `W` trong khi máy B đang offline và tạo thêm giao dịch `TX` gắn với `W.id`.
+3. Cả hai thiết bị đồng bộ qua server.
 
-Vì `mergeRecord` dùng nguyên tắc **"xóa thắng" và tombstone là vĩnh viễn** (`W.deleted_at` không tự biến mất), sau khi hội tụ mọi thiết bị đều thấy: `W.deleted_at != null` trong khi `TX.deleted_at === null` và `TX.wallet_id === W.id`. Nếu truy vấn và server không xử lý tình huống này, giao dịch tiền thật của người dùng ở máy B có thể bị kẹt vĩnh viễn ở server, bị ẩn khỏi danh sách, hoặc làm lệch tổng thu/chi.
+Nếu hệ thống cho phép xóa ví (`deleted_at`), `mergeRecord` dùng quy tắc **"xóa thắng" và tombstone là vĩnh viễn** sẽ làm phát sinh trạng thái mồ côi: ví `W` đã bị xóa (`deleted_at != null`) nhưng vẫn còn giao dịch `TX` sống trỏ tới `W`.
 
 ## Các lựa chọn đã cân nhắc
 
-1. **Lựa chọn A — Tự động khôi phục ví (`W.deleted_at = null`) khi thấy `TX` mới hơn `T_a`:**
-   - _Ưu điểm:_ Ví sống lại, không có giao dịch "treo".
-   - _Nhược điểm:_ Phá vỡ bất biến cốt lõi _"tombstone là vĩnh viễn"_ (`docs/system-design.md` mục A6) và phá tính giao hoán/kết hợp của `mergeRecord` thuần (vì trạng thái `wallets` lại phụ thuộc bảng `transactions`, dễ lệch hội tụ nếu `TX` đến trước `W` trong `pull` phân trang). **Loại.**
+1. **Lựa chọn A — Cho xóa ví & tự động khôi phục (`W.deleted_at = null`) khi thấy `TX` mới:**
+   - _Nhược điểm:_ Phá vỡ bất biến _"tombstone là vĩnh viễn"_ (`docs/system-design.md` mục A6) và làm `mergeRecord` mất tính giao hoán/kết hợp. **Loại.**
+2. **Lựa chọn B — Cho xóa ví & xóa/ẩn dây chuyền `TX` theo ví đã xóa:**
+   - _Nhược điểm:_ Làm mất ghi chép tiền thật người dùng vừa nhập ở máy B trong im lặng. **Loại.**
+3. **Lựa chọn C — Giữ tombstone `W.deleted_at` + xử lý đặc biệt lúc đọc & cho chuyển ví:**
+   - _Ưu điểm:_ Giữ nguyên toán học LWW của `mergeRecord` và bảo toàn `TX`.
+   - _Nhược điểm:_ Vẫn tồn tại trạng thái lai _"ví đã xóa nhưng có giao dịch sống"_ — server phải mở ngoại lệ kiểm tra tham chiếu tới ví đã xóa mềm, và mobile phải làm thêm UI cảnh báo + luồng di chuyển giao dịch.
+4. **Lựa chọn D — Ví KHÔNG có thao tác xóa, chỉ có Lưu trữ (`archived` là trường LWW đảo ngược được) (Khuyến nghị):**
+   - _Ưu điểm:_
+     - Triệt tiêu tận gốc trạng thái "ví đã xóa nhưng có giao dịch sống" mà **không cần bất kỳ ngoại lệ phức tạp nào** ở server hay màn hình cảnh báo mồ côi.
+     - `wallets.archived` là một trường boolean bình thường trong `MERGEABLE_FIELDS.wallet` được bảo vệ bởi `field_clock` và có thể đảo ngược 2 chiều (`true <-> false`).
+     - Khi máy A lưu trữ ví (`archived = true`) đồng thời máy B (offline) thêm giao dịch `TX` vào ví đó: sau khi hội tụ, `W.archived = true` vẫn giữ nguyên và `TX` hợp lệ 100% ở cả Postgres lẫn SQLite. Nếu người dùng muốn tiếp tục dùng ví `W`, chỉ cần bỏ lưu trữ (`archived = false`).
+     - Ví tạo nhầm lúc mới dùng chỉ cần bấm **Lưu trữ** (có thể giữ mục "Ví đã lưu trữ" ẩn gọn dưới màn hình).
+     - Ví đã lưu trữ nhưng còn số dư khác `0` **vẫn được tính vào tổng tài sản theo từng loại tiền tệ** và **vẫn hiển thị trong danh sách số dư ví** để tổng tài sản cá nhân không bị "biến mất" khi lưu trữ ví.
+   - _Nhược điểm:_ Danh sách ví lưu trữ cũ vẫn nằm trong bảng `wallets` (không giải phóng vật lý); tuy nhiên số lượng ví cá nhân rất nhỏ (thường < 20 ví) nên chi phí lưu trữ không đáng kể.
 
-2. **Lựa chọn B — Từ chối hoặc xóa dây chuyền `TX` vì `W` đã bị xóa:**
-   - _Ưu điểm:_ Dữ liệu luôn "sạch" theo nghĩa mọi giao dịch sống đều trỏ vào ví sống.
-   - _Nhược điểm:_ Làm mất tiền / mất ghi chép chi tiêu thật mà người dùng đã nhập ở máy B trong im lặng — vi phạm nguyên tắc ưu tiên bảo toàn dữ liệu người dùng. **Loại.**
+## So sánh trực tiếp Phương án C vs Phương án D
 
-3. **Lựa chọn C — Giữ nguyên tombstone `W.deleted_at`, cho phép đồng bộ qua server, và hiển thị cảnh báo tường minh lúc đọc (Khuyến nghị):**
-   - _Ưu điểm:_ Bảo toàn tính thuần & hội tụ của `mergeRecord`; không mất giao dịch của máy B; người dùng tự quyết định chuyển giao dịch sang ví khác hoặc lưu trữ gọn.
-   - _Nhược điểm:_ Cần xử lý ở cả tầng server (`push` Giai đoạn 3–4) lẫn truy vấn đọc ở mobile (Giai đoạn 4–5).
+| Tiêu chí                             | Phương án C (Cho xóa ví rỗng + tombstone)                | Phương án D (Chỉ Lưu trữ `archived`, không xóa ví)                                |
+| ------------------------------------ | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Trạng thái mồ côi "ví xóa + TX sống" | Xảy ra ở Kịch bản #11, cần UI cảnh báo + luồng chuyển ví | **Không thể xảy ra về mặt cấu trúc**                                              |
+| Khôi phục ví tạo/ẩn nhầm             | Không khôi phục được tombstone; phải tạo ví mới          | Đảo ngược ngay bằng `archived = false` (LWW theo HLC)                             |
+| Ảnh hưởng tổng tài sản               | Phải tách mục cảnh báo đặc biệt cho ví đã xóa            | Ví `archived` có số dư `!= 0` vẫn hiện ở danh sách số dư và tính vào tổng tài sản |
+| Độ phức tạp server & mobile          | Cao hơn (ngoại lệ xóa mềm + UI chuyển ví hàng loạt)      | Thấp nhất, nhất quán hoàn toàn với LWW theo trường                                |
 
 ## Quyết định (Đề xuất)
 
-Chọn **Lựa chọn C** với 4 quy tắc cụ thể:
+Khuyến nghị chọn **Lựa chọn D**. Nếu Project Owner chốt duyệt **Phương án D**, các thay đổi đi kèm sẽ là:
 
-1. **Ở server khi `push` (Giai đoạn 3–4):**
-   - Vì mọi bản ghi đều **xóa mềm** (`deleted_at`), hàng `W` vẫn tồn tại trong bảng PostgreSQL `wallets`, nên khóa ngoại `transactions.wallet_id REFERENCES wallets(id)` vẫn hợp lệ.
-   - Hàm kiểm tra quyền sở hữu tham chiếu (`assertReferencesBelongToUser`) chỉ kiểm tra `wallets.id = wallet_id AND wallets.user_id = authUserId` — **KHÔNG** kèm điều kiện `deleted_at IS NULL`, để giao dịch tạo offline ở máy B không bị từ chối vĩnh viễn.
-2. **Không tự khôi phục `W.deleted_at`:** Giữ nguyên `W.deleted_at` để `mergeRecord` tiếp tục giao hoán, kết hợp, lũy đẳng trên mọi thứ tự đồng bộ.
-3. **Hiển thị trong giao dịch & thống kê (`E2`–`E8`):**
-   - `listTransactionsPage` (`LEFT JOIN` / `JOIN` theo `id`, không lọc `w.deleted_at IS NULL`) vẫn hiển thị `TX` đầy đủ với nhãn ví `${w.name} (Đã xóa)`.
-   - Các truy vấn thống kê thu/chi (`E2`–`E8`) vẫn tính `TX` bình thường vì đó là dòng tiền thật đã xảy ra.
-4. **Hiển thị ở màn Số dư ví (`E1` `listWalletBalances`) & hướng xử lý cho người dùng:**
-   - Mở rộng điều kiện đọc số dư ví thành: `w.deleted_at IS NULL OR EXISTS (SELECT 1 FROM transactions t WHERE t.deleted_at IS NULL AND (t.wallet_id = w.id OR t.to_wallet_id = w.id))`, kèm cờ dẫn xuất `is_deleted_with_tx: boolean`.
-   - Giao diện đặt các ví này trong khu vực cảnh báo **"Ví đã xóa nhưng có giao dịch phát sinh"** với 2 nút hành động cho người dùng:
-     - _Chuyển giao dịch sang ví khác_ (cập nhật `wallet_id` / `to_wallet_id` qua `mutateBatch` như chỉnh sửa giao dịch bình thường).
-     - Hoặc _Tạo ví mới cùng tên_ (sinh ID UUIDv7 mới, rồi chuyển các `TX` sang ví mới; **không** gỡ `deleted_at` của ví cũ).
+1. Gỡ hành động `deleteWallet` khỏi `apps/mobile/src/features/wallets/actions.ts` và UI liên quan (ví tạo nhầm dùng **Lưu trữ** `setWalletArchived(id, true)`).
+2. Cập nhật truy vấn `listWalletBalances` / `summarizeBalancesByCurrency` (`apps/mobile/src/db/queries/balances.ts`) để ví đã lưu trữ (`archived = true`) có `balance_minor !== 0` luôn hiện trong danh sách số dư và luôn được cộng vào tổng tài sản.
+3. Đổi Kịch bản #11 tại `docs/system-design.md` mục B8 thành: _"A lưu trữ ví (`archived = true`), B (offline) thêm giao dịch vào ví đó"_ và viết test kịch bản tương ứng ở Giai đoạn 5.
 
 ## Đánh đổi
 
-- Chấp nhận trạng thái chuyển tiếp "ví đã xóa nhưng vẫn hiện trong mục cảnh báo" cho tới khi người dùng di chuyển hoặc xóa giao dịch `TX`. Đổi lại: **0 mất dữ liệu**, **0 vòng lặp lỗi push**, và **100% giữ nguyên toán học của `mergeRecord`**.
-- Cần bổ sung Kịch bản #11 vào bộ test đa thiết bị ở Giai đoạn 5 (lúc chạy `FakeServer` + `queries`) để xác minh.
+- Chấp nhận không thể xóa vĩnh viễn một chiếc ví đã tạo nhầm (chỉ ẩn qua `archived = true`, ví `balance_minor === 0` có thể thu gọn trong mục "Ví đã lưu trữ"). Đổi lại loại bỏ hoàn toàn xung đột "xóa ví vs thêm giao dịch" trên nhiều thiết bị offline.

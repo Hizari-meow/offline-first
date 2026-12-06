@@ -666,11 +666,14 @@ export const sqliteStore: SyncStore = {
   async applyPull(changes: PulledChange[], nextCursor: number) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       for (const ch of changes) {
-        // ADR-0008 (Proposed): nhận HLC nguyên tử cho từng bản ghi; lệch >24h thì log & bỏ qua bản ghi đó, không làm kẹt cả trang
+        // ADR-0008 (Accepted): nhận HLC nguyên tử; lệch >24h -> log, bật cờ tạm dừng push & ghi skipped_from_version, bỏ qua bản ghi đó
         const ok = tryReceiveRecordClocks(clock, ch.record, (drift) => {
           console.warn("Bỏ qua bản ghi lệch HLC >24h khi pull", drift);
         });
-        if (!ok) continue;
+        if (!ok) {
+          await recordPullClockDriftInTxn(txn, ch.record.server_version, drift.hlc);
+          continue;
+        }
 
         const local = await readRecord(txn, ch.entity, ch.record.id);
         const merged = mergeRecord(ch.entity, local, ch.record);
@@ -1526,12 +1529,13 @@ CREATE TABLE users (
 );
 
 CREATE TABLE devices (
-  id                   uuid PRIMARY KEY,                -- do client sinh (deviceId)
+  id                   uuid NOT NULL,                     -- do client sinh (deviceId)
   user_id              uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   platform             text NOT NULL CHECK (platform IN ('ios','android')),
   push_token           text,
   last_pulled_version  bigint NOT NULL DEFAULT 0,
-  last_seen_at         timestamptz NOT NULL DEFAULT now()
+  last_seen_at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
 );
 CREATE INDEX devices_user_idx ON devices(user_id);
 
@@ -1562,8 +1566,11 @@ CREATE TABLE processed_ops (
 CREATE INDEX processed_ops_created_idx ON processed_ops(created_at);  -- để dọn định kỳ
 
 -- ───────── Dữ liệu nghiệp vụ ─────────
+-- Lưu ý: Dùng khóa chính/khóa ngoại tổ hợp (user_id, id) theo ADR-0010 (Proposed)
+-- để cô lập tenant khi dùng seed UUID v5 tất định và chống IDOR ở tầng DB.
+-- categories.parent_id KHÔNG đặt FK cứng theo ADR-0009 (Proposed); chuẩn hóa lúc đọc ở client.
 CREATE TABLE wallets (
-  id                     uuid PRIMARY KEY,                          -- UUID v7 do client sinh
+  id                     uuid NOT NULL,                             -- UUID v7 (hoặc seed UUID v5)
   user_id                uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name                   text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
   currency               char(3) NOT NULL,
@@ -1573,14 +1580,15 @@ CREATE TABLE wallets (
   created_at             timestamptz NOT NULL,
   updated_at             timestamptz NOT NULL,
   deleted_at             timestamptz,
-  server_version         bigint NOT NULL
+  server_version         bigint NOT NULL,
+  PRIMARY KEY (user_id, id)
 );
 CREATE INDEX wallets_sync_idx ON wallets(user_id, server_version);
 
 CREATE TABLE categories (
-  id             uuid PRIMARY KEY,
+  id             uuid NOT NULL,
   user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  parent_id      uuid REFERENCES categories(id),
+  parent_id      uuid,
   name           text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
   type           text NOT NULL CHECK (type IN ('income','expense')),
   icon           text,
@@ -1589,16 +1597,18 @@ CREATE TABLE categories (
   created_at     timestamptz NOT NULL,
   updated_at     timestamptz NOT NULL,
   deleted_at     timestamptz,
-  server_version bigint NOT NULL
+  server_version bigint NOT NULL,
+  PRIMARY KEY (user_id, id),
+  CHECK (parent_id IS NULL OR parent_id <> id)
 );
 CREATE INDEX categories_sync_idx ON categories(user_id, server_version);
 
 CREATE TABLE transactions (
-  id                   uuid PRIMARY KEY,
+  id                   uuid NOT NULL,
   user_id              uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  wallet_id            uuid NOT NULL REFERENCES wallets(id),
-  to_wallet_id         uuid REFERENCES wallets(id),
-  category_id          uuid REFERENCES categories(id),
+  wallet_id            uuid NOT NULL,
+  to_wallet_id         uuid,
+  category_id          uuid,
   type                 text NOT NULL CHECK (type IN ('income','expense','transfer')),
   amount_minor         bigint NOT NULL CHECK (amount_minor > 0),
   occurred_at          timestamptz NOT NULL,
@@ -1609,6 +1619,10 @@ CREATE TABLE transactions (
   updated_at           timestamptz NOT NULL,
   deleted_at           timestamptz,
   server_version       bigint NOT NULL,
+  PRIMARY KEY (user_id, id),
+  FOREIGN KEY (user_id, wallet_id) REFERENCES wallets(user_id, id),
+  FOREIGN KEY (user_id, to_wallet_id) REFERENCES wallets(user_id, id),
+  FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id),
   CONSTRAINT transfer_shape CHECK (
     (type = 'transfer' AND to_wallet_id IS NOT NULL AND to_wallet_id <> wallet_id AND category_id IS NULL)
     OR (type <> 'transfer' AND to_wallet_id IS NULL)
@@ -1620,16 +1634,18 @@ CREATE INDEX transactions_cat_idx    ON transactions(user_id, category_id, occur
 CREATE INDEX transactions_date_idx   ON transactions(user_id, occurred_local_date) WHERE deleted_at IS NULL;
 
 CREATE TABLE budgets (
-  id             uuid PRIMARY KEY,
+  id             uuid NOT NULL,
   user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  category_id    uuid NOT NULL REFERENCES categories(id),
+  category_id    uuid NOT NULL,
   period         text NOT NULL CHECK (period ~ '^\d{4}-\d{2}$'),      -- '2026-12'
   limit_minor    bigint NOT NULL CHECK (limit_minor > 0),
   field_clock    jsonb NOT NULL DEFAULT '{}',
   created_at     timestamptz NOT NULL,
   updated_at     timestamptz NOT NULL,
   deleted_at     timestamptz,
-  server_version bigint NOT NULL
+  server_version bigint NOT NULL,
+  PRIMARY KEY (user_id, id),
+  FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id)
 );
 CREATE INDEX budgets_sync_idx ON budgets(user_id, server_version);
 -- mỗi (user, danh mục, tháng) chỉ có một ngân sách đang sống

@@ -115,6 +115,13 @@ jobs:
             sudo chmod 666 /dev/kvm || true
           fi
 
+      - name: Install Maestro CLI
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          "$HOME/.maestro/bin/maestro" --version
+          ls -la apps/mobile/android/app/build/outputs/apk/release/
+
       - name: Run Maestro smoke test on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -125,10 +132,10 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            curl -Ls "https://get.maestro.mobile.dev" | bash
-            export PATH="$PATH:$HOME/.maestro/bin"
-            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            maestro test apps/mobile/.maestro/offline-smoke.yaml --debug-output .maestro-debug
+            set -e
+            mkdir -p .maestro-debug
+            "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platform-tools/adb" install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            "$HOME/.maestro/bin/maestro" test apps/mobile/.maestro/offline-smoke.yaml --debug-output .maestro-debug
 
       - name: Upload Maestro debug artifacts
         if: always()

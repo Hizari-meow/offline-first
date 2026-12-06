@@ -129,20 +129,41 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          ram-size: 4096M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -e
             mkdir -p .maestro-debug
-            "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platform-tools/adb" install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            "$HOME/.maestro/bin/maestro" test apps/mobile/.maestro/offline-smoke.yaml --debug-output .maestro-debug
+            ADB="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platform-tools/adb"
+            "$ADB" wait-for-device
+            i=0
+            while [ "$i" -lt 30 ]; do
+              if [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then
+                break
+              fi
+              i=$((i + 1))
+              sleep 2
+            done
+            if ! "$ADB" install -r -t apps/mobile/android/app/build/outputs/apk/release/app-release.apk > .maestro-debug/adb.log 2>&1; then
+              echo "::error::ADB_INSTALL_FAIL :: $(tr '\n' ' ' < .maestro-debug/adb.log | cut -c1-900)"
+              exit 1
+            fi
+            export MAESTRO_CLI_NO_ANALYTICS=1
+            export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+            if ! "$HOME/.maestro/bin/maestro" test apps/mobile/.maestro/offline-smoke.yaml --debug-output .maestro-debug > .maestro-debug/maestro.log 2>&1; then
+              cat .maestro-debug/maestro.log
+              "$ADB" logcat -d -t 200 > .maestro-debug/logcat.txt || true
+              cp -R "$HOME/.maestro/tests" .maestro-debug/tests 2>/dev/null || true
+              echo "::error::MAESTRO_FAIL :: $(tail -n 20 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
+              echo "::error::LOGCAT_ERR :: $(grep -iE 'AndroidRuntime|ReactNativeJS|FATAL|Exception' .maestro-debug/logcat.txt | tail -n 8 | tr '\n' ' ' | cut -c1-900)"
+              exit 1
+            fi
+            cat .maestro-debug/maestro.log
 
       - name: Upload Maestro debug artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: maestro-smoke-output
-          path: |
-            .maestro-debug
-            ~/.maestro/tests
+          path: .maestro-debug
           if-no-files-found: ignore

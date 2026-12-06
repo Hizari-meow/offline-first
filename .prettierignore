@@ -1,6 +1,7 @@
 node_modules
 dist
 .expo
+.husky
 coverage
 pnpm-lock.yaml
 docs/system-design.md

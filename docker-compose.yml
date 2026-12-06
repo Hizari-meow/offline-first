@@ -1,3 +1,4 @@
+# Redis sẽ được thêm lại ở Giai đoạn 3 khi tích hợp rate limiting (chi tiết: docs/adr/0002-redis-role-rate-limiting.md)
 services:
   db:
     image: postgres:16-alpine
@@ -11,17 +12,6 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-expense} -d ${POSTGRES_DB:-expense}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # Redis chỉ dùng cho rate limiting phân tán (chi tiết: docs/adr/0002-redis-role-rate-limiting.md)
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10

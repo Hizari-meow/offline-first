@@ -7,4 +7,7 @@ allowBuilds:
   "@swc/core": true
   esbuild: true
 
+overrides:
+  react-dom: "19.3.0"
+
 verifyDepsBeforeRun: false

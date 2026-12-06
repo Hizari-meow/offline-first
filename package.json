@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "prepare": "husky",
+    "prepare": "husky && pnpm --filter sync-core build",
     "build": "pnpm --filter sync-core build && pnpm -r build",
     "test": "pnpm --filter sync-core build && pnpm -r test",
     "lint": "pnpm --filter sync-core build && pnpm -r lint",

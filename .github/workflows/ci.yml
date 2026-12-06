@@ -7,7 +7,7 @@ on:
 
 jobs:
   check:
-    name: Lint, Typecheck & Test
+    name: Lint, Typecheck, Test & Postgres
     runs-on: ubuntu-latest
 
     steps:
@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Format check
+        run: pnpm format:check
+
       - name: Lint
         run: pnpm lint
 
@@ -34,3 +37,14 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Verify Postgres via Docker Compose
+        run: |
+          sudo systemctl stop postgresql || true
+          docker compose config >/dev/null
+          docker compose up -d --wait
+          docker compose exec -T db psql -U expense -d expense -c "SELECT 1;"
+
+      - name: Tear down Docker Compose
+        if: always()
+        run: docker compose down -v

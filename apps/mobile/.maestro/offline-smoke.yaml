@@ -24,6 +24,7 @@ appId: com.hizarimeow.expensetracker
 - tapOn:
     id: "input-tx-note"
 - inputText: "Ca phe Maestro"
+- pressKey: Enter
 - scrollUntilVisible:
     element:
       id: "btn-save-tx"

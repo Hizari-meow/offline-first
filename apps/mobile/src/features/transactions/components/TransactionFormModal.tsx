@@ -1,6 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { CategoryItem, TransactionRow, WalletBalance } from "../../../db/queries";
 import {
@@ -143,57 +153,23 @@ export function TransactionFormModal({ visible, editing, wallets, categories, on
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <View style={styles.chipRow}>
-            {TX_TYPES.map((item) => {
-              const active = type === item.key;
-              return (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.label}
-                  onPress={() => {
-                    setType(item.key);
-                    setCategoryId(null);
-                  }}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: active ? t.accent : t.surfaceMuted,
-                      borderColor: active ? t.accent : t.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: active ? "#FFFFFF" : t.textPrimary, fontWeight: "600" }}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <FormField
-            label={`Số tiền (${selectedWallet?.currency ?? "VND"})`}
-            testID="input-tx-amount"
-            value={amountInput}
-            onChangeText={setAmountInput}
-            keyboardType="decimal-pad"
-            placeholder={selectedWallet?.currency === "USD" ? "19.99" : "50000"}
-          />
-
-          <View style={styles.section}>
-            <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>
-              {type === "transfer" ? "Ví nguồn" : "Ví"}
-            </Text>
+        <KeyboardAvoidingView
+          style={styles.safe}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <View style={styles.chipRow}>
-              {activeWallets.map((w) => {
-                const active = w.id === walletId;
+              {TX_TYPES.map((item) => {
+                const active = type === item.key;
                 return (
                   <Pressable
-                    key={w.id}
+                    key={item.key}
                     accessibilityRole="button"
-                    accessibilityLabel={`Chọn ví ${w.name}`}
-                    onPress={() => setWalletId(w.id)}
+                    accessibilityLabel={item.label}
+                    onPress={() => {
+                      setType(item.key);
+                      setCategoryId(null);
+                    }}
                     style={[
                       styles.chip,
                       {
@@ -202,152 +178,195 @@ export function TransactionFormModal({ visible, editing, wallets, categories, on
                       },
                     ]}
                   >
-                    <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>
-                      {w.name} ({formatMoney(w.balance_minor, w.currency)})
+                    <Text style={{ color: active ? "#FFFFFF" : t.textPrimary, fontWeight: "600" }}>
+                      {item.label}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
-          </View>
 
-          {type === "transfer" ? (
+            <FormField
+              label={`Số tiền (${selectedWallet?.currency ?? "VND"})`}
+              testID="input-tx-amount"
+              value={amountInput}
+              onChangeText={setAmountInput}
+              keyboardType="decimal-pad"
+              placeholder={selectedWallet?.currency === "USD" ? "19.99" : "50000"}
+            />
+
             <View style={styles.section}>
-              <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>Ví đích</Text>
+              <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>
+                {type === "transfer" ? "Ví nguồn" : "Ví"}
+              </Text>
               <View style={styles.chipRow}>
-                {sameCurrencyTargets.length === 0 ? (
-                  <Text style={{ color: t.textSecondary }}>
-                    Cần ít nhất 2 ví cùng loại tiền tệ để chuyển ví.
-                  </Text>
-                ) : (
-                  sameCurrencyTargets.map((w) => {
-                    const active = w.id === toWalletId;
-                    return (
-                      <Pressable
-                        key={w.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Ví đích ${w.name}`}
-                        onPress={() => setToWalletId(w.id)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: active ? t.transfer : t.surfaceMuted,
-                            borderColor: active ? t.transfer : t.border,
-                          },
-                        ]}
-                      >
-                        <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>{w.name}</Text>
-                      </Pressable>
-                    );
-                  })
-                )}
-              </View>
-            </View>
-          ) : (
-            <View style={styles.section}>
-              <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>Danh mục</Text>
-              <View style={styles.chipRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Chưa phân loại"
-                  onPress={() => setCategoryId(null)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: categoryId === null ? t.accent : t.surfaceMuted,
-                      borderColor: categoryId === null ? t.accent : t.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: categoryId === null ? "#FFFFFF" : t.textPrimary }}>
-                    Chưa phân loại
-                  </Text>
-                </Pressable>
-                {parentCategories.map((parent) => {
-                  const children = filteredCategories.filter((c) => c.parent_id === parent.id);
-                  const parentActive = categoryId === parent.id;
+                {activeWallets.map((w) => {
+                  const active = w.id === walletId;
                   return (
-                    <View key={parent.id} style={styles.catGroup}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Danh mục ${parent.name}`}
-                        onPress={() => setCategoryId(parent.id)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: parentActive ? t.accent : t.surfaceMuted,
-                            borderColor: parentActive ? t.accent : t.border,
-                          },
-                        ]}
-                      >
-                        <Text style={{ color: parentActive ? "#FFFFFF" : t.textPrimary }}>
-                          {parent.name}
-                        </Text>
-                      </Pressable>
-                      {children.map((child) => {
-                        const childActive = categoryId === child.id;
-                        return (
-                          <Pressable
-                            key={child.id}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Danh mục con ${child.name}`}
-                            onPress={() => setCategoryId(child.id)}
-                            style={[
-                              styles.chip,
-                              {
-                                backgroundColor: childActive ? t.accent : t.surface,
-                                borderColor: childActive ? t.accent : t.border,
-                              },
-                            ]}
-                          >
-                            <Text style={{ color: childActive ? "#FFFFFF" : t.textSecondary }}>
-                              ↳ {child.name}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    <Pressable
+                      key={w.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Chọn ví ${w.name}`}
+                      onPress={() => setWalletId(w.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? t.accent : t.surfaceMuted,
+                          borderColor: active ? t.accent : t.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>
+                        {w.name} ({formatMoney(w.balance_minor, w.currency)})
+                      </Text>
+                    </Pressable>
                   );
                 })}
               </View>
             </View>
-          )}
 
-          <FormField
-            label="Ngày giao dịch (YYYY-MM-DD)"
-            value={localDate}
-            onChangeText={setLocalDate}
-            placeholder="2026-12-06"
-          />
+            {type === "transfer" ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>Ví đích</Text>
+                <View style={styles.chipRow}>
+                  {sameCurrencyTargets.length === 0 ? (
+                    <Text style={{ color: t.textSecondary }}>
+                      Cần ít nhất 2 ví cùng loại tiền tệ để chuyển ví.
+                    </Text>
+                  ) : (
+                    sameCurrencyTargets.map((w) => {
+                      const active = w.id === toWalletId;
+                      return (
+                        <Pressable
+                          key={w.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Ví đích ${w.name}`}
+                          onPress={() => setToWalletId(w.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? t.transfer : t.surfaceMuted,
+                              borderColor: active ? t.transfer : t.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>
+                            {w.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: t.textSecondary }]}>Danh mục</Text>
+                <View style={styles.chipRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Chưa phân loại"
+                    onPress={() => setCategoryId(null)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: categoryId === null ? t.accent : t.surfaceMuted,
+                        borderColor: categoryId === null ? t.accent : t.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: categoryId === null ? "#FFFFFF" : t.textPrimary }}>
+                      Chưa phân loại
+                    </Text>
+                  </Pressable>
+                  {parentCategories.map((parent) => {
+                    const children = filteredCategories.filter((c) => c.parent_id === parent.id);
+                    const parentActive = categoryId === parent.id;
+                    return (
+                      <View key={parent.id} style={styles.catGroup}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Danh mục ${parent.name}`}
+                          onPress={() => setCategoryId(parent.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: parentActive ? t.accent : t.surfaceMuted,
+                              borderColor: parentActive ? t.accent : t.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ color: parentActive ? "#FFFFFF" : t.textPrimary }}>
+                            {parent.name}
+                          </Text>
+                        </Pressable>
+                        {children.map((child) => {
+                          const childActive = categoryId === child.id;
+                          return (
+                            <Pressable
+                              key={child.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Danh mục con ${child.name}`}
+                              onPress={() => setCategoryId(child.id)}
+                              style={[
+                                styles.chip,
+                                {
+                                  backgroundColor: childActive ? t.accent : t.surface,
+                                  borderColor: childActive ? t.accent : t.border,
+                                },
+                              ]}
+                            >
+                              <Text style={{ color: childActive ? "#FFFFFF" : t.textSecondary }}>
+                                ↳ {child.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
 
-          <FormField
-            label="Ghi chú"
-            testID="input-tx-note"
-            value={note}
-            onChangeText={setNote}
-            placeholder="Cà phê sáng..."
-          />
-
-          {error ? <Text style={[styles.errorBanner, { color: t.expense }]}>{error}</Text> : null}
-
-          <PrimaryButton
-            label={submitting ? "Đang lưu..." : "Lưu giao dịch"}
-            icon="checkmark-outline"
-            testID="btn-save-tx"
-            disabled={submitting}
-            onPress={() => void handleSave()}
-          />
-
-          {editing ? (
-            <PrimaryButton
-              label="Xóa giao dịch"
-              icon="trash-outline"
-              variant="danger"
-              disabled={submitting}
-              onPress={() => void handleDelete()}
+            <FormField
+              label="Ngày giao dịch (YYYY-MM-DD)"
+              value={localDate}
+              onChangeText={setLocalDate}
+              placeholder="2026-12-06"
             />
-          ) : null}
-        </ScrollView>
+
+            <FormField
+              label="Ghi chú"
+              testID="input-tx-note"
+              value={note}
+              onChangeText={setNote}
+              placeholder="Cà phê sáng..."
+              returnKeyType="done"
+              onSubmitEditing={() => Keyboard.dismiss()}
+            />
+
+            {error ? <Text style={[styles.errorBanner, { color: t.expense }]}>{error}</Text> : null}
+
+            <PrimaryButton
+              label={submitting ? "Đang lưu..." : "Lưu giao dịch"}
+              icon="checkmark-outline"
+              testID="btn-save-tx"
+              disabled={submitting}
+              onPress={() => void handleSave()}
+            />
+
+            {editing ? (
+              <PrimaryButton
+                label="Xóa giao dịch"
+                icon="trash-outline"
+                variant="danger"
+                disabled={submitting}
+                onPress={() => void handleDelete()}
+              />
+            ) : null}
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );

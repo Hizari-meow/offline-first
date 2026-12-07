@@ -1,6 +1,7 @@
 import { migrate } from "../src/db/migrations";
 import { listBudgetProgress } from "../src/db/queries/budgets";
 import { listWalletBalances, summarizeBalancesByCurrency } from "../src/db/queries/balances";
+import { listCategories } from "../src/db/queries/categories";
 import {
   comparePeriodByCategory,
   getDailyExpenseTrend,
@@ -14,6 +15,7 @@ import {
 import { listTransactionsPage } from "../src/db/queries/transactions";
 import { createClock } from "../src/sync/clock";
 import { mutate } from "../src/sync/mutate";
+import { applyPullBatch } from "../src/sync/sync-state";
 import { createInMemoryDb } from "./helpers/in-memory-sqlite";
 
 describe("SQLite stats, balance, budget, and cursor queries (Part E)", () => {
@@ -319,6 +321,138 @@ describe("SQLite stats, balance, budget, and cursor queries (Part E)", () => {
       expect(outbox.pending).toBeGreaterThan(0);
       expect(outbox.sending).toBe(0);
       expect(outbox.failed).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("restores effective parent-child hierarchy after out-of-order paginated pulls (ADR-0003 Test 3)", async () => {
+    const db = createInMemoryDb();
+    try {
+      await migrate(db);
+      const clock = createClock("dev-pull-order", () => 1_796_500_000_000);
+      const hlc = clock.tick();
+      const parentId = "01950000-0000-7000-8000-000000000101";
+      const childId = "01950000-0000-7000-8000-000000000102";
+      const walletId = "01950000-0000-7000-8000-000000000100";
+      const txId = "01950000-0000-7000-8000-000000000103";
+
+      // Trang 1: ví + giao dịch + danh mục CON đến trước khi CHA được kéo về
+      await applyPullBatch(
+        db,
+        clock,
+        [
+          {
+            entity: "wallet",
+            record: {
+              id: walletId,
+              name: "Tiền mặt",
+              currency: "VND",
+              opening_balance_minor: 0,
+              archived: false,
+              deleted_at: null,
+              created_at: "2026-12-06T00:00:00.000Z",
+              updated_at: "2026-12-06T00:00:00.000Z",
+              field_clock: { name: hlc, currency: hlc, opening_balance_minor: hlc, archived: hlc },
+              server_version: 1,
+            },
+          },
+          {
+            entity: "category",
+            record: {
+              id: childId,
+              parent_id: parentId,
+              name: "Cà phê",
+              type: "expense",
+              icon: "cafe",
+              color: "#F97316",
+              deleted_at: null,
+              created_at: "2026-12-06T00:00:00.000Z",
+              updated_at: "2026-12-06T00:00:00.000Z",
+              field_clock: { parent_id: hlc, name: hlc, type: hlc, icon: hlc, color: hlc },
+              server_version: 2,
+            },
+          },
+          {
+            entity: "transaction",
+            record: {
+              id: txId,
+              wallet_id: walletId,
+              to_wallet_id: null,
+              category_id: childId,
+              type: "expense",
+              amount_minor: 75_000,
+              occurred_at: "2026-12-10T03:00:00.000Z",
+              occurred_local_date: "2026-12-10",
+              note: "Latte",
+              deleted_at: null,
+              created_at: "2026-12-06T00:00:00.000Z",
+              updated_at: "2026-12-06T00:00:00.000Z",
+              field_clock: {
+                wallet_id: hlc,
+                to_wallet_id: hlc,
+                category_id: hlc,
+                type: hlc,
+                amount_minor: hlc,
+                occurred_at: hlc,
+                occurred_local_date: hlc,
+                note: hlc,
+              },
+              server_version: 3,
+            },
+          },
+        ],
+        3,
+      );
+
+      // Khi cha chưa tới: đọc tạm coi con là cấp 1, nhưng parent_id gốc trong SQLite KHÔNG bị ghi đè null
+      const page1Cats = await listCategories(db, "expense");
+      expect(page1Cats.find((c) => c.id === childId)?.parent_id).toBeNull();
+      const rawChildRow = await db.getFirstAsync<{ parent_id: string | null }>(
+        "SELECT parent_id FROM categories WHERE id = ?",
+        childId,
+      );
+      expect(rawChildRow?.parent_id).toBe(parentId);
+
+      // Trang 2: kéo về danh mục CHA muộn -> đọc tự khôi phục đúng quan hệ cha-con & gộp chi tiêu
+      await applyPullBatch(
+        db,
+        clock,
+        [
+          {
+            entity: "category",
+            record: {
+              id: parentId,
+              parent_id: null,
+              name: "Ăn uống",
+              type: "expense",
+              icon: "restaurant",
+              color: "#E11D48",
+              deleted_at: null,
+              created_at: "2026-12-06T00:00:00.000Z",
+              updated_at: "2026-12-06T00:00:00.000Z",
+              field_clock: { parent_id: hlc, name: hlc, type: hlc, icon: hlc, color: hlc },
+              server_version: 4,
+            },
+          },
+        ],
+        4,
+      );
+
+      const page2Cats = await listCategories(db, "expense");
+      expect(page2Cats.find((c) => c.id === childId)?.parent_id).toBe(parentId);
+      const grouped = await getExpenseByCategory(db, "2026-12-01", "2027-01-01", {
+        groupByParent: true,
+      });
+      expect(grouped).toEqual([
+        {
+          category_id: parentId,
+          category_name: "Ăn uống",
+          color: "#E11D48",
+          total_minor: 75_000,
+          percent: 100,
+        },
+      ]);
     } finally {
       db.close();
     }

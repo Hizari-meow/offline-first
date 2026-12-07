@@ -40,6 +40,14 @@ function resolveApiBaseUrl(): string {
   return process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
 }
 
+function resolveSyncPollIntervalMs(): number {
+  const raw = Number(process.env.EXPO_PUBLIC_SYNC_POLL_MS);
+  if (Number.isFinite(raw) && raw >= 1000) {
+    return Math.trunc(raw);
+  }
+  return 5 * 60_000;
+}
+
 function startRuntimeTriggers(runtime: SyncRuntime): void {
   if (triggersStarted) return;
   triggersStarted = true;
@@ -68,7 +76,7 @@ function startRuntimeTriggers(runtime: SyncRuntime): void {
         runtime.engine.requestSync();
       }
     });
-  }, 5 * 60_000);
+  }, resolveSyncPollIntervalMs());
 }
 
 export async function bootstrapLocalApp(): Promise<SyncRuntime> {
@@ -92,10 +100,13 @@ export async function bootstrapLocalApp(): Promise<SyncRuntime> {
       baseUrl,
       secureStore,
       onSessionExpired: () => {
+        useUiStore.getState().setSyncStatus("auth_required");
         useUiStore.getState().setSyncUserEmail(null);
         useUiStore
           .getState()
-          .setSyncError("Phiên đăng nhập hết hạn. Dữ liệu offline vẫn được giữ nguyên.");
+          .setSyncError(
+            "Phiên đăng nhập đã hết hạn — cần đăng nhập lại để tiếp tục đồng bộ (dữ liệu offline & outbox vẫn an toàn).",
+          );
       },
     });
     const store = createSqliteSyncStore(db, clock);

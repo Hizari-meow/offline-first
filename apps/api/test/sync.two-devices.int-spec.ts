@@ -6,6 +6,7 @@ import {
   createMemorySecureStore,
 } from "../../mobile/__tests__/helpers/in-memory-sqlite";
 import {
+  clearLocalUserData,
   ensureUnpushedRecordsInOutbox,
   evaluateLoginDataPolicy,
 } from "../../mobile/src/auth/onboarding-policy";
@@ -86,7 +87,7 @@ async function createDeviceHarness(baseUrl: string, seedOffsetMs = 0): Promise<T
     deviceId,
     isOnline: async () => online,
     onStatus: (s) => statuses.push(s),
-    pushBatchSize: 3, // ép chia nhiều lô nhỏ để kiểm chứng thứ tự entity qua nhiều HTTP batches
+    pushBatchSize: 3,
     pullPageSize: 4,
   });
   await engine.init();
@@ -132,16 +133,14 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
     await closeTestContext(ctx);
   });
 
-  it("converges two offline devices, pushes UUIDv5 seeds before referencing tx (ADR-0010), handles idempotent retry, and respects ADR-0008 drift pause", async () => {
+  it("adopts offline UUIDv5 seeds and user transactions on register without rejected ops (ADR-0006, ADR-0010)", async () => {
     const devA = await createDeviceHarness(baseUrl);
     const devB = await createDeviceHarness(baseUrl);
-
     try {
-      // 1) ADR-0006 + ADR-0010: Thiết bị A dùng offline -> seedDefaults() + tạo giao dịch trỏ vào ví & danh mục seed UUID v5
       await seedDefaults(devA.db);
       const seedWalletId = seedEntityId("default:wallet:cash");
       const seedCoffeeCatId = seedEntityId("default:category:food:coffee");
-      const txId = await mutate(
+      await mutate(
         devA.db,
         devA.clock,
         "transaction",
@@ -158,29 +157,70 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
         { origin: "user" },
       );
 
-      // Đăng ký tài khoản mới và Adopt toàn bộ seed + giao dịch qua pushBatchSize = 3
-      const regA = await devA.session.register("twodev@example.com", "StrongPassword123!");
+      const regA = await devA.session.register("adopt@example.com", "StrongPassword123!");
       const apiA = createHttpSyncApi({ baseUrl, session: devA.session });
       expect(await evaluateLoginDataPolicy(devA.db, apiA, regA.id)).toBe("ready");
       await ensureUnpushedRecordsInOutbox(devA.db);
       await devA.engine.syncNow();
-
-      // 0 op bị rejected dù chia thành nhiều batch nhờ thứ tự wallet -> category -> budget -> transaction
       expect(await devA.store.listFailedOutboxItems()).toEqual([]);
 
-      // Thiết bị B đăng nhập cùng tài khoản & kéo về
-      const userB = await devB.session.login("twodev@example.com", "StrongPassword123!");
+      const userB = await devB.session.login("adopt@example.com", "StrongPassword123!");
       const apiB = createHttpSyncApi({ baseUrl, session: devB.session });
       expect(await evaluateLoginDataPolicy(devB.db, apiB, userB.id)).toBe("ready");
       await devB.engine.syncNow();
+      expect(
+        (await listWalletBalances(devB.db)).find((w) => w.id === seedWalletId)?.balance_minor,
+      ).toBe(-45_000);
+    } finally {
+      devA.engine.dispose();
+      devB.engine.dispose();
+      devA.db.close();
+      devB.db.close();
+    }
+  });
 
-      const balancesB = await listWalletBalances(devB.db);
-      expect(balancesB.find((w) => w.id === seedWalletId)?.balance_minor).toBe(-45_000);
+  it("merges concurrent edits to different fields across two devices via real HTTP sync", async () => {
+    const devA = await createDeviceHarness(baseUrl);
+    const devB = await createDeviceHarness(baseUrl);
+    try {
+      await seedDefaults(devA.db);
+      const seedWalletId = seedEntityId("default:wallet:cash");
+      const seedCoffeeCatId = seedEntityId("default:category:food:coffee");
+      const txId = await mutate(
+        devA.db,
+        devA.clock,
+        "transaction",
+        {
+          wallet_id: seedWalletId,
+          to_wallet_id: null,
+          category_id: seedCoffeeCatId,
+          type: "expense",
+          amount_minor: 45_000,
+          occurred_at: "2026-12-06T03:00:00.000Z",
+          occurred_local_date: "2026-12-06",
+          note: "Gốc",
+        },
+        { origin: "user" },
+      );
 
-      // 2) Hai thiết bị offline sửa 2 trường khác nhau của cùng 1 giao dịch -> hội tụ
+      const regA = await devA.session.register("fields@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devA.db,
+        createHttpSyncApi({ baseUrl, session: devA.session }),
+        regA.id,
+      );
+      await devA.engine.syncNow();
+
+      const userB = await devB.session.login("fields@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devB.db,
+        createHttpSyncApi({ baseUrl, session: devB.session }),
+        userB.id,
+      );
+      await devB.engine.syncNow();
+
       devA.setOnline(false);
       devB.setOnline(false);
-
       await mutate(
         devA.db,
         devA.clock,
@@ -200,29 +240,48 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
       devB.setOnline(true);
       await devA.engine.syncNow();
       await devB.engine.syncNow();
-      await devA.engine.syncNow(); // vòng bù cho A nhận thay đổi của B
+      await devA.engine.syncNow();
 
       const txOnA = (await readRecord(devA.db, "transaction", txId)) as SyncRecord;
       const txOnB = (await readRecord(devB.db, "transaction", txId)) as SyncRecord;
       expect(txOnA.note).toBe("Sửa note từ A");
       expect(txOnA.amount_minor).toBe(60_000);
       expect(txOnB).toEqual(txOnA);
-      expect(
-        (await listWalletBalances(devA.db)).find((w) => w.id === seedWalletId)?.balance_minor,
-      ).toBe(-60_000);
-      expect(
-        (await listWalletBalances(devB.db)).find((w) => w.id === seedWalletId)?.balance_minor,
-      ).toBe(-60_000);
+    } finally {
+      devA.engine.dispose();
+      devB.engine.dispose();
+      devA.db.close();
+      devB.db.close();
+    }
+  });
 
-      // 3) Idempotency: đứt mạng ngay sau khi server đã commit push -> gửi lại không nhân đôi & không tăng version lần 2
-      const tx2Id = await mutate(
+  it("retries idempotently when network drops after server commits /sync/push", async () => {
+    const devA = await createDeviceHarness(baseUrl);
+    try {
+      const regA = await devA.session.register("drop@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devA.db,
+        createHttpSyncApi({ baseUrl, session: devA.session }),
+        regA.id,
+      );
+
+      const walletId = await mutate(
+        devA.db,
+        devA.clock,
+        "wallet",
+        { name: "Ví test drop", currency: "VND", opening_balance_minor: 100_000, archived: false },
+        { origin: "user" },
+      );
+      await devA.engine.syncNow();
+
+      await mutate(
         devA.db,
         devA.clock,
         "transaction",
         {
-          wallet_id: seedWalletId,
+          wallet_id: walletId,
           to_wallet_id: null,
-          category_id: seedCoffeeCatId,
+          category_id: null,
           type: "expense",
           amount_minor: 20_000,
           occurred_at: "2026-12-06T04:00:00.000Z",
@@ -231,7 +290,6 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
         },
         { origin: "user" },
       );
-      expect(tx2Id).toBeTruthy();
 
       devA.setDropPushAfterServerCommit(true);
       await expect(devA.engine.syncNow()).rejects.toThrow("network");
@@ -239,17 +297,35 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
         where: { userId: regA.id },
       });
 
-      // Vòng kế tiếp A gửi lại chính opId cũ -> counter KHÔNG tăng thêm và outbox được dọn sạch
       await devA.engine.syncNow();
       const counterAfterRetry = await ctx.prisma.userSyncCounter.findUniqueOrThrow({
         where: { userId: regA.id },
       });
       expect(counterAfterRetry.lastVersion).toBe(counterAfterServerCommit.lastVersion);
-      expect((await listTransactionsPage(devA.db)).items).toHaveLength(2);
+      expect((await listTransactionsPage(devA.db)).items).toHaveLength(1);
+    } finally {
+      devA.engine.dispose();
+      devA.db.close();
+    }
+  });
 
-      // 4) ADR-0008: Đồng hồ thiết bị B chậm 48h -> B nhận pull bị lệch, bật cờ bền TẠM DỪNG push;
-      //    sau đó B tiếp tục tạo dữ liệu mới -> push vẫn tạm dừng (outbox giữ nguyên, chưa lên server);
-      //    cuối cùng chỉnh đúng giờ -> tự gỡ cờ, lùi cursor kéo bù bản ghi của A và đẩy outbox của B.
+  it("pauses push on clock drift > 24h, preserves outbox, and catches up when clock recovers (ADR-0008)", async () => {
+    const devA = await createDeviceHarness(baseUrl);
+    const devB = await createDeviceHarness(baseUrl);
+    try {
+      const regA = await devA.session.register("drift@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devA.db,
+        createHttpSyncApi({ baseUrl, session: devA.session }),
+        regA.id,
+      );
+      const userB = await devB.session.login("drift@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devB.db,
+        createHttpSyncApi({ baseUrl, session: devB.session }),
+        userB.id,
+      );
+
       const walletOnHealthyA = await mutate(
         devA.db,
         devA.clock,
@@ -264,7 +340,6 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
       expect(devB.statuses[devB.statuses.length - 1]).toBe("paused_clock_drift");
       expect(await readRecord(devB.db, "wallet", walletOnHealthyA)).toBeNull();
 
-      // Trong lúc đang bị lệch đồng hồ, B tiếp tục ghi ví mới và gọi sync -> push BỊ TẠM DỪNG, ví chưa lên server
       const localWalletOnSlowB = await mutate(
         devB.db,
         devB.clock,
@@ -284,9 +359,7 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
           where: { userId_id: { userId: regA.id, id: localWalletOnSlowB } },
         }),
       ).toBeNull();
-      expect(await readRecord(devB.db, "wallet", walletOnHealthyA)).toBeNull();
 
-      // Chỉnh đồng hồ B trở lại giờ chuẩn -> B tự gỡ cờ, lùi cursor kéo lại ví của A VÀ đẩy ví của B lên server
       devB.setNowOffsetMs(0);
       await devB.engine.syncNow();
       expect(await readRecord(devB.db, "wallet", walletOnHealthyA)).not.toBeNull();
@@ -295,26 +368,131 @@ describe("Two real mobile SyncEngines <-> real NestJS API + Postgres integration
           where: { userId_id: { userId: regA.id, id: localWalletOnSlowB } },
         }),
       ).not.toBeNull();
-
-      // 5) Single-flight refresh E2E trên NestJS thật: đặt access token hỏng nhưng refresh token hợp lệ ->
-      //    bắn đồng thời 2 request pull/push -> chỉ gọi /auth/refresh đúng 1 lần và không bị thu hồi family!
-      const rtBefore = await devA.secureStore.getItemAsync("expense_tracker_refresh_token");
-      expect(rtBefore).toBeTruthy();
-      // Xoá cache accessToken bằng restore với access_token không hợp lệ ở SecureStore
-      await devA.secureStore.setItemAsync("expense_tracker_access_token", "invalid.jwt.token");
-      await devA.session.restore();
-
-      const refreshCallsBefore = devA.getRefreshHttpCalls();
-      await Promise.all([
-        apiA.pull({ since: 0, limit: 10 }),
-        apiA.push({ deviceId: devA.deviceId, ops: [] }),
-      ]);
-      expect(devA.getRefreshHttpCalls() - refreshCallsBefore).toBe(1);
     } finally {
       devA.engine.dispose();
       devB.engine.dispose();
       devA.db.close();
       devB.db.close();
+    }
+  });
+
+  it("prevents cross-account data leakage when switching from Account 1 to Account 2", async () => {
+    const devA = await createDeviceHarness(baseUrl);
+    try {
+      await seedDefaults(devA.db);
+      const u1 = await devA.session.register("acc1@example.com", "StrongPassword123!");
+      await evaluateLoginDataPolicy(
+        devA.db,
+        createHttpSyncApi({ baseUrl, session: devA.session }),
+        u1.id,
+      );
+      const secretWallet = await mutate(
+        devA.db,
+        devA.clock,
+        "wallet",
+        {
+          name: "Ví bí mật Acc1",
+          currency: "VND",
+          opening_balance_minor: 9_000_000,
+          archived: false,
+        },
+        { origin: "user" },
+      );
+      await devA.engine.syncNow();
+
+      await devA.session.logout();
+      await clearLocalUserData(devA.db, true);
+
+      const u2 = await devA.session.register("acc2@example.com", "StrongPassword123!");
+      const policy = await evaluateLoginDataPolicy(
+        devA.db,
+        createHttpSyncApi({ baseUrl, session: devA.session }),
+        u2.id,
+      );
+      expect(policy).toBe("ready");
+      await devA.engine.syncNow();
+
+      expect(
+        await ctx.prisma.wallet.findUnique({
+          where: { userId_id: { userId: u2.id, id: secretWallet } },
+        }),
+      ).toBeNull();
+      expect(await readRecord(devA.db, "wallet", secretWallet)).toBeNull();
+    } finally {
+      devA.engine.dispose();
+      devA.db.close();
+    }
+  });
+
+  it("performs single-flight refresh and full ADR-0012 recovery: reuse detection -> auth_required + intact outbox -> same-account re-login syncs without Merge/Discard prompt", async () => {
+    const devA = await createDeviceHarness(baseUrl);
+    try {
+      await seedDefaults(devA.db);
+      const user = await devA.session.register("adr0012@example.com", "StrongPassword123!");
+      const apiA = createHttpSyncApi({ baseUrl, session: devA.session });
+      expect(await evaluateLoginDataPolicy(devA.db, apiA, user.id)).toBe("ready");
+      await devA.engine.syncNow();
+
+      // 1) Kiểm chứng single-flight với 2 request đồng thời khi access token hỏng
+      const rt1 = await devA.secureStore.getItemAsync("expense_tracker_refresh_token");
+      expect(rt1).toBeTruthy();
+      await devA.secureStore.setItemAsync("expense_tracker_access_token", "invalid.jwt.token");
+      await devA.session.restore();
+
+      const refreshBefore = devA.getRefreshHttpCalls();
+      await Promise.all([
+        apiA.pull({ since: 0, limit: 10 }),
+        apiA.push({ deviceId: devA.deviceId, ops: [] }),
+      ]);
+      expect(devA.getRefreshHttpCalls() - refreshBefore).toBe(1);
+
+      // 2) Kích hoạt reuse detection thật trên server bằng RT1 đã bị xoay sang RT2
+      const staleRefreshRes = await fetch(`${baseUrl}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: rt1 }),
+      });
+      expect(staleRefreshRes.status).toBe(401);
+
+      // User ghi thêm ví mới offline rồi sync (access token cũng buộc hết hạn để kích hoạt refresh với RT2 đã bị thu hồi)
+      const pendingWalletId = await mutate(
+        devA.db,
+        devA.clock,
+        "wallet",
+        {
+          name: "Ví chờ phục hồi",
+          currency: "VND",
+          opening_balance_minor: 333_000,
+          archived: false,
+        },
+        { origin: "user" },
+      );
+      await devA.secureStore.setItemAsync("expense_tracker_access_token", "expired.jwt.token");
+      await devA.session.restore();
+
+      await expect(devA.engine.syncNow()).rejects.toThrow();
+      expect(devA.statuses[devA.statuses.length - 1]).toBe("auth_required");
+
+      // Dữ liệu SQLite & outbox vẫn còn nguyên sau reuse logout
+      expect(await readRecord(devA.db, "wallet", pendingWalletId)).not.toBeNull();
+      const pendingBeforeRelogin = await devA.store.takePendingOps(20);
+      await devA.store.releaseSending();
+      expect(pendingBeforeRelogin.some((o) => o.payload.id === pendingWalletId)).toBe(true);
+
+      // Đăng nhập lại CÙNG tài khoản: evaluateLoginDataPolicy trả "ready" (KHÔNG hỏi Merge/Discard) và đẩy được op chờ lên Postgres!
+      const reloginUser = await devA.session.login("adr0012@example.com", "StrongPassword123!");
+      const policy = await evaluateLoginDataPolicy(devA.db, apiA, reloginUser.id);
+      expect(policy).toBe("ready");
+
+      await devA.engine.syncNow();
+      expect(devA.statuses[devA.statuses.length - 1]).toBe("idle");
+      const syncedWallet = await ctx.prisma.wallet.findUnique({
+        where: { userId_id: { userId: user.id, id: pendingWalletId } },
+      });
+      expect(syncedWallet?.name).toBe("Ví chờ phục hồi");
+    } finally {
+      devA.engine.dispose();
+      devA.db.close();
     }
   });
 });

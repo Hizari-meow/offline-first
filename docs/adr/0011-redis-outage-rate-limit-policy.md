@@ -1,8 +1,8 @@
 # ADR-0011: Chính sách xử lý khi Redis mất kết nối (Rate Limiter Fail-Open vs Fail-Closed)
 
-- **Trạng thái:** Proposed
+- **Trạng thái:** Accepted (chốt tại Cổng Giai đoạn 4)
 - **Ngày:** 2026-12-06
-- **Người quyết định:** Backend Engineer & Security Engineer (chờ Project Owner chốt)
+- **Người quyết định:** Project Owner (duyệt đề xuất của Backend Engineer & Security Engineer)
 
 ## Bối cảnh
 
@@ -17,11 +17,11 @@ Theo `ADR-0002`, Redis được dùng duy nhất làm kho lưu bộ đếm rate 
    - _Ưu điểm:_ Người dùng vẫn đăng nhập và đồng bộ bình thường trên PostgreSQL khi Redis chập chờn; sự cố Redis được phát hiện tức thì qua cả log cảnh báo (`console.warn` / Sentry) lẫn endpoint giám sát `GET /health` (trả lỗi khi `redis.ping()` thất bại).
    - _Nhược điểm:_ Trong khoảng thời gian Redis sập, lớp rate limit tạm thời mất tác dụng (vẫn còn JWT auth, argon2id, Zod schema và `user_sync_counters FOR UPDATE` bảo vệ tính toàn vẹn dữ liệu).
 
-## Quyết định (Đề xuất)
+## Quyết định
 
-Chọn **Lựa chọn B (Fail-open có kiểm soát)**:
+Chọn **Lựa chọn B (Fail-open có kiểm soát + giới hạn tần suất log cảnh báo)**:
 
-1. Trong `RedisThrottlerStorage.increment()` (`apps/api/src/redis/redis-throttler.storage.ts`): bọc lời gọi `eval` tới Redis trong `try/catch`. Nếu Redis lỗi hoặc timeout, ghi `console.warn` có cấu trúc (gồm `throttlerName`, `error`) và trả về trạng thái chưa bị chặn (`isBlocked: false`, `totalHits: 1`).
+1. Trong `RedisThrottlerStorage.increment()` (`apps/api/src/redis/redis-throttler.storage.ts`): bọc lời gọi `eval` tới Redis trong `try/catch`. Nếu Redis lỗi hoặc timeout, ghi `console.warn` có cấu trúc (gồm `throttlerName`, `error`, số lần bị gộp `suppressed`) nhưng **giới hạn tần suất tối đa 1 lần / 10 giây** để tránh bão log (log flood) khi lưu lượng lớn trong lúc Redis chết, và trả về trạng thái chưa bị chặn (`isBlocked: false`, `totalHits: 1`).
 2. Trong `HealthService.getStatus()`: giữ nguyên kiểm tra `this.redis.ping()` **không** bắt lỗi bỏ qua, để hệ thống giám sát / load balancer biết Redis đang chết và cảnh báo đội vận hành ngay.
 
 ## Đánh đổi

@@ -1,3 +1,4 @@
+import { SessionExpiredError } from "../auth/session";
 import { RetryableError } from "./httpApi";
 import type { SyncApi, SyncStatus, SyncStore } from "./types";
 
@@ -94,7 +95,10 @@ export class SyncEngine {
     } catch (err) {
       this.failures += 1;
       await this.deps.store.releaseSending();
-      if (err instanceof RetryableError) {
+      if (err instanceof SessionExpiredError) {
+        // ADR-0012: Hết phiên / reuse detection -> giữ nguyên SQLite & outbox, chuyển sang "cần đăng nhập".
+        this.deps.onStatus?.("auth_required");
+      } else if (err instanceof RetryableError) {
         this.deps.onStatus?.("offline");
         this.retryTimer = setTimeout(() => {
           this.requestSync();

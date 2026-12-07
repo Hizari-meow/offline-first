@@ -18,6 +18,10 @@ return { hits, pttl }
 
 @Injectable()
 export class RedisThrottlerStorage implements ThrottlerStorage {
+  private static readonly WARN_INTERVAL_MS = 10_000;
+  private lastWarnAtMs: number | null = null;
+  private suppressedWarnings = 0;
+
   constructor(private readonly redis: RedisService) {}
 
   async increment(
@@ -48,10 +52,22 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
         timeToBlockExpire: isBlocked ? timeToExpire : 0,
       };
     } catch (err) {
-      // ADR-0011 (Proposed): Fail-open khi Redis mất kết nối để không làm tê liệt auth/sync, nhưng log cảnh báo ngay.
-      console.warn(
-        `[rate-limit] Redis unavailable, failing open (${throttlerName}): ${(err as Error).message}`,
-      );
+      // ADR-0011 (Accepted): Fail-open khi Redis mất kết nối + giới hạn tần suất log cảnh báo (tối đa 1 lần / 10s).
+      const now = Date.now();
+      if (
+        this.lastWarnAtMs === null ||
+        now - this.lastWarnAtMs >= RedisThrottlerStorage.WARN_INTERVAL_MS
+      ) {
+        const suppressedNote =
+          this.suppressedWarnings > 0 ? ` [suppressed=${this.suppressedWarnings}]` : "";
+        console.warn(
+          `[rate-limit] Redis unavailable, failing open (${throttlerName})${suppressedNote}: ${(err as Error).message}`,
+        );
+        this.lastWarnAtMs = now;
+        this.suppressedWarnings = 0;
+      } else {
+        this.suppressedWarnings += 1;
+      }
       return {
         totalHits: 1,
         timeToExpire: Math.max(1, Math.ceil(windowMs / 1000)),

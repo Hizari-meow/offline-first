@@ -9,7 +9,12 @@ import {
   type PulledChange,
 } from "sync-core";
 import { emitDbChanges } from "../db/events";
-import { readRecord, writeRecord } from "../db/records";
+import {
+  TEMP_BUDGET_CONFLICT_TOMBSTONE,
+  readRecord,
+  restoreSuppressedBudgetIfFree,
+  writeRecord,
+} from "../db/records";
 import type { DbClient, DbExecutor } from "../db/types";
 
 const KEY_CURSOR = "cursor";
@@ -70,9 +75,49 @@ export async function applyPullBatch(
         continue;
       }
 
-      const local = await readRecord(txn, ch.entity, ch.record.id);
+      const rawLocal = await readRecord(txn, ch.entity, ch.record.id);
+      const local =
+        ch.entity === "budget" && rawLocal?.deleted_at === TEMP_BUDGET_CONFLICT_TOMBSTONE
+          ? { ...rawLocal, deleted_at: null }
+          : rawLocal;
       const merged = mergeRecord(ch.entity, local, ch.record);
+
+      if (ch.entity === "budget" && merged.deleted_at === null) {
+        const conflictRow = await txn.getFirstAsync<{ id: string }>(
+          `SELECT id FROM budgets
+           WHERE deleted_at IS NULL AND category_id = ? AND period = ? AND id != ?
+           LIMIT 1`,
+          String(merged.category_id),
+          String(merged.period),
+          merged.id,
+        );
+        if (conflictRow) {
+          const conflictRec = await readRecord(txn, "budget", conflictRow.id);
+          if (conflictRec) {
+            // Tạm ẩn bản ghi thua khỏi partial unique index cục bộ mà không bịa updated_at mới
+            // hay lấn át tombstone thật từ server (pickDeletedAt luôn ưu tiên mốc sớm hơn).
+            if (merged.id < conflictRec.id) {
+              await writeRecord(
+                txn,
+                "budget",
+                { ...conflictRec, deleted_at: TEMP_BUDGET_CONFLICT_TOMBSTONE },
+                undefined,
+              );
+            } else {
+              merged.deleted_at = TEMP_BUDGET_CONFLICT_TOMBSTONE;
+            }
+          }
+        }
+      }
+
       await writeRecord(txn, ch.entity, merged, ch.record.server_version);
+      if (
+        ch.entity === "budget" &&
+        merged.deleted_at !== null &&
+        merged.deleted_at !== TEMP_BUDGET_CONFLICT_TOMBSTONE
+      ) {
+        await restoreSuppressedBudgetIfFree(txn, String(merged.category_id), String(merged.period));
+      }
       touchedEntities.add(ch.entity);
       applied += 1;
     }

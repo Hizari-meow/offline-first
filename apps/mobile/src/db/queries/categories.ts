@@ -1,4 +1,4 @@
-import type { CategoryType } from "../../domain";
+import { resolveEffectiveCategoryParents, type CategoryType } from "../../domain";
 import type { DbExecutor } from "../types";
 
 export interface CategoryItem {
@@ -12,22 +12,32 @@ export interface CategoryItem {
 }
 
 export async function listCategories(db: DbExecutor, type?: CategoryType): Promise<CategoryItem[]> {
-  if (type) {
-    return db.getAllAsync<CategoryItem>(
-      `SELECT id, parent_id, name, type, icon, color, deleted_at
-       FROM categories
-       WHERE deleted_at IS NULL AND type = ?
-       ORDER BY CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END, name ASC`,
-      type,
-    );
-  }
-
-  return db.getAllAsync<CategoryItem>(
+  const rows = await db.getAllAsync<CategoryItem>(
     `SELECT id, parent_id, name, type, icon, color, deleted_at
      FROM categories
-     WHERE deleted_at IS NULL
-     ORDER BY type ASC, CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END, name ASC`,
+     WHERE deleted_at IS NULL`,
   );
+
+  // ADR-0003 Mục 3: chuẩn hóa cây tối đa 2 cấp tại thời điểm đọc, giữ nguyên parent_id lưu trong DB.
+  const effectiveParents = resolveEffectiveCategoryParents(rows);
+  const filtered = rows
+    .filter((row) => !type || row.type === type)
+    .map((row) => ({
+      ...row,
+      parent_id: effectiveParents.get(row.id) ?? null,
+    }));
+
+  filtered.sort((a, b) => {
+    if (!type && a.type !== b.type) {
+      return a.type < b.type ? -1 : 1;
+    }
+    const aDepth = a.parent_id === null ? 0 : 1;
+    const bDepth = b.parent_id === null ? 0 : 1;
+    if (aDepth !== bDepth) return aDepth - bDepth;
+    return a.name.localeCompare(b.name);
+  });
+
+  return filtered;
 }
 
 export async function findCategoryCascadeIds(

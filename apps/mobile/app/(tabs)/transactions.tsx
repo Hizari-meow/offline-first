@@ -92,6 +92,7 @@ export default function TransactionsScreen() {
       title="Giao dịch"
       rightAction={
         <PrimaryButton
+          testID="btn-add-tx"
           label="Thêm"
           icon="add"
           onPress={() => {

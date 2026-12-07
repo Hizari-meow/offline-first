@@ -1,6 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   getMonthlyOverview,
@@ -140,6 +150,7 @@ export default function OverviewScreen() {
         <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>Danh sách ví</Text>
         <View style={styles.sectionActions}>
           <Pressable
+            testID="btn-toggle-archived-wallets"
             accessibilityRole="button"
             accessibilityLabel="Bật tắt ví đã lưu trữ"
             onPress={() => setShowArchived((v) => !v)}
@@ -150,6 +161,7 @@ export default function OverviewScreen() {
             </Text>
           </Pressable>
           <PrimaryButton
+            testID="btn-open-wallet-modal"
             label="Thêm ví"
             icon="add-circle-outline"
             variant="secondary"
@@ -189,6 +201,7 @@ export default function OverviewScreen() {
                 <Text style={{ color: t.textPrimary }}>Sửa</Text>
               </Pressable>
               <Pressable
+                testID={`btn-archive-wallet-${w.name}`}
                 accessibilityRole="button"
                 accessibilityLabel={w.archived ? `Khôi phục ${w.name}` : `Lưu trữ ${w.name}`}
                 onPress={() => void setWalletArchived(w.id, !w.archived)}
@@ -221,37 +234,55 @@ export default function OverviewScreen() {
               <Ionicons name="close" size={24} color={t.textPrimary} />
             </Pressable>
           </View>
-          <View style={styles.modalBody}>
-            <FormField
-              label="Tên ví"
-              value={walletName}
-              onChangeText={setWalletName}
-              placeholder="Ví ngân hàng"
-            />
-            <FormField
-              label="Mã tiền tệ (3 ký tự)"
-              value={walletCurrency}
-              onChangeText={setWalletCurrency}
-              autoCapitalize="characters"
-              maxLength={3}
-              placeholder="VND"
-            />
-            <FormField
-              label="Số dư đầu kỳ"
-              value={walletOpening}
-              onChangeText={setWalletOpening}
-              keyboardType="decimal-pad"
-              placeholder="0"
-            />
-            {walletError ? (
-              <Text style={{ color: t.expense, fontWeight: "600" }}>{walletError}</Text>
-            ) : null}
-            <PrimaryButton
-              label="Lưu ví"
-              icon="checkmark-outline"
-              onPress={() => void handleSaveWallet()}
-            />
-          </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.modalSafe}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <FormField
+                testID="input-wallet-name"
+                label="Tên ví"
+                value={walletName}
+                onChangeText={setWalletName}
+                placeholder="Ví ngân hàng"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+              />
+              <FormField
+                testID="input-wallet-currency"
+                label="Mã tiền tệ (3 ký tự)"
+                value={walletCurrency}
+                onChangeText={setWalletCurrency}
+                autoCapitalize="characters"
+                maxLength={3}
+                placeholder="VND"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+              />
+              <FormField
+                testID="input-wallet-opening"
+                label="Số dư đầu kỳ"
+                value={walletOpening}
+                onChangeText={setWalletOpening}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+              />
+              {walletError ? (
+                <Text style={{ color: t.expense, fontWeight: "600" }}>{walletError}</Text>
+              ) : null}
+              <PrimaryButton
+                testID="btn-save-wallet"
+                label="Lưu ví"
+                icon="checkmark-outline"
+                onPress={() => void handleSaveWallet()}
+              />
+            </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
 

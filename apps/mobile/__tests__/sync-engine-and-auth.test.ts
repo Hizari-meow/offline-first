@@ -217,4 +217,99 @@ describe("Mobile Auth single-flight, sqliteStore failed ops, and ADR-0006/0010 A
       db.close();
     }
   });
+
+  it("ADR-0012: saveTokens persists to SecureStore before updating RAM token, and reuse/expired refresh transitions SyncEngine to auth_required without dropping outbox", async () => {
+    let resolveStore!: () => void;
+    const baseStore = createMemorySecureStore();
+
+    const slowStore = {
+      async getItemAsync(k: string) {
+        return baseStore.getItemAsync(k);
+      },
+      async setItemAsync(k: string, v: string) {
+        if (k === "expense_tracker_refresh_token" && v === "rt-new") {
+          await new Promise<void>((resolve) => {
+            resolveStore = resolve;
+          });
+        }
+        await baseStore.setItemAsync(k, v);
+      },
+      async deleteItemAsync(k: string) {
+        await baseStore.deleteItemAsync(k);
+      },
+    };
+
+    const sessionForWriteOrder = createAuthSession({
+      baseUrl: "http://api.local",
+      secureStore: slowStore,
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            accessToken: "at-new",
+            refreshToken: "rt-new",
+            user: { id: "u-1", email: "alice@example.com" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as unknown as typeof fetch,
+    });
+
+    const loginPromise = sessionForWriteOrder.login("alice@example.com", "StrongPassword123!");
+    await new Promise((r) => setTimeout(r, 10));
+    // Trước khi SecureStore ghi xong RT mới, RAM KHÔNG được chứa AT mới
+    expect(await sessionForWriteOrder.getAccessToken()).toBeNull();
+    resolveStore();
+    await loginPromise;
+    expect(await sessionForWriteOrder.getAccessToken()).toBe("at-new");
+
+    // Kiểm chứng SyncEngine khi refresh trả 401 REFRESH_TOKEN_REUSED: outbox giữ nguyên, syncStatus -> "auth_required"
+    const db = createInMemoryDb();
+    try {
+      await migrate(db);
+      let ms = BASE_MS;
+      const clock = createClock("01950000-0000-7000-8000-000000000021", () => (ms += 1000));
+      const store = createSqliteSyncStore(db, clock);
+      await seedDefaults(db);
+
+      const reuseSession = createAuthSession({
+        baseUrl: "http://api.local",
+        secureStore: createMemorySecureStore({
+          expense_tracker_access_token: "expired-at",
+          expense_tracker_refresh_token: "reused-rt",
+          expense_tracker_user_id: "01950000-0000-7000-8000-000000000001",
+          expense_tracker_user_email: "alice@example.com",
+        }),
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ message: "REFRESH_TOKEN_REUSED" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          })) as unknown as typeof fetch,
+      });
+      const api = createHttpSyncApi({
+        baseUrl: "http://api.local",
+        session: reuseSession,
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ message: "Unauthorized" }), {
+            status: 401,
+          })) as unknown as typeof fetch,
+      });
+
+      const statuses: SyncStatus[] = [];
+      const engine = new SyncEngine({
+        api,
+        store,
+        deviceId: "01950000-0000-7000-8000-000000000021",
+        isOnline: async () => true,
+        onStatus: (s) => statuses.push(s),
+      });
+
+      await expect(engine.syncNow()).rejects.toThrow(/hết hạn|Session/i);
+      expect(statuses[statuses.length - 1]).toBe("auth_required");
+      const remainingOutbox = await db.getFirstAsync<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM outbox WHERE status = 'pending'",
+      );
+      expect(remainingOutbox?.n).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+  });
 });

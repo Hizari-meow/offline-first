@@ -1,15 +1,16 @@
 # Sổ nợ kiểm chứng (Verification Debt)
 
-Tài liệu này ghi nhận các khoảng trống giữa môi trường kiểm thử tự động hiện tại và thiết bị thật, **bắt buộc phải trả trước Cổng Giai đoạn 4** (khi kết nối luồng đồng bộ thật giữa mobile và backend).
+Tài liệu này ghi nhận các khoảng trống giữa môi trường kiểm thử tự động hiện tại và thiết bị thật, cập nhật trạng thái sau **Cổng Giai đoạn 4** và bổ sung **VD-03** phải trả trước **Cổng Giai đoạn 5**.
 
 ---
 
 ## 1. Các khoản nợ hiện có
 
-| ID        | Khoản nợ                                                                                                                                                                         | Trạng thái                  | Hạn trả                    | Cách trả                                                                                                                                                                      |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **VD-01** | Giao diện mobile (`apps/mobile/app/**`) chưa chạy tương tác thật trên iOS Simulator / Android Emulator (mới kiểm chứng bằng Jest + bundle thật qua `expo export --platform ios`) | Chờ CI (`mobile-e2e-smoke`) | Trước **Cổng Giai đoạn 4** | Đã thêm job `mobile-e2e-smoke` trong `.github/workflows/ci.yml` + flow `apps/mobile/.maestro/offline-smoke.yaml` chạy trên Android Emulator (KVM); chờ xác nhận CI xanh       |
-| **VD-02** | Toàn bộ test SQLite ở Giai đoạn 1 chạy trên `node:sqlite` (Node 24, `:memory:`), chưa chạy trên `expo-sqlite` native trên iOS/Android                                            | Chờ CI (`mobile-e2e-smoke`) | Trước **Cổng Giai đoạn 4** | Flow Maestro chạy bản APK release (`expo-sqlite` thật trên Android): thêm giao dịch offline, `stopApp` + `launchApp(clearState: false)` xác minh dữ liệu và `outbox` bền vững |
+| ID        | Khoản nợ                                                                                                                                                                          | Trạng thái                       | Hạn trả                    | Cách trả                                                                                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **VD-01** | Giao diện mobile (`apps/mobile/app/**`) chưa chạy tương tác thật trên iOS Simulator / Android Emulator (mới kiểm chứng bằng Jest + bundle thật qua `expo export --platform ios`)  | Đã trả phần offline (CI Run #15) | Trước **Cổng Giai đoạn 4** | Job `mobile-e2e-smoke` + flow `.maestro/offline-smoke.yaml` chạy xanh trên Android Emulator (KVM) tại CI Run #15 (`4a28e49`). Phần tương tác live sync tách thành **VD-03**                                                       |
+| **VD-02** | Toàn bộ test SQLite ở Giai đoạn 1 chạy trên `node:sqlite` (Node 24, `:memory:`), chưa chạy trên `expo-sqlite` native trên iOS/Android                                             | Đã trả phần offline (CI Run #15) | Trước **Cổng Giai đoạn 4** | APK release (`expo-sqlite` thật trên Android) chạy offline CRUD + `stopApp`/`launchApp(clearState: false)` chứng minh dữ liệu + `outbox` bền vững tại CI Run #15 (`4a28e49`). Phần ghi đè đồng thời với pull tách thành **VD-03** |
+| **VD-03** | Đồng bộ hai chiều thật trên `expo-sqlite` (transaction độc quyền `applyPull` chạy xen kẽ ghi UI, rủi ro `database is locked`, và cập nhật UI reactive sau pull không cần kéo tay) | Chờ xác nhận CI Giai đoạn 5      | Trước **Cổng Giai đoạn 5** | Job `mobile-e2e-smoke` chạy NestJS + Postgres + Redis thật + `adb reverse tcp:3000 tcp:3000` + `scripts/e2e-push-device-b.mjs` + Maestro `01-offline-and-register-sync.yaml` & `02-live-pull-concurrent-write-logout.yaml`        |
 
 ---
 
@@ -50,7 +51,16 @@ Thêm một job trong `.github/workflows/ci.yml` (chạy trên `ubuntu-latest` v
    - Đóng hẳn app (`stopApp`) và mở lại (`launchApp`) để chứng minh dữ liệu đã ghi bền vào `expo-sqlite` thật trên Android.
    - Chuyển sang tab Thống kê / Ngân sách xác nhận không crash, không màn trắng, số dư hiển thị khớp.
 
-### 3.2. Giới hạn của môi trường hiện tại (minh bạch)
+### 3.2. Khi nào `mobile-e2e-smoke` chuyển sang bắt buộc (blocking)
+
+Hiện tại `mobile-e2e-smoke` là một job riêng tách khỏi `check` (`continue-on-error: false` ở chính job đó, không chặn vòng lặp push/lint/unit nhanh trên từng commit nhỏ nhưng vẫn hiển thị rõ trên GitHub Actions). Job này chuyển sang **bắt buộc (blocking release)** trong 4 trường hợp:
+
+1. **Tag phát hành (`v*.*.*`) hoặc nhánh phát hành (`release/*`):** Mọi bản build chuẩn bị phát hành đều phải có `mobile-e2e-smoke` xanh 100%.
+2. **Thay đổi tầng native / SQLite / quyền hệ thống:** Mọi PR sửa `apps/mobile/app.json`, `apps/mobile/src/db/**`, `apps/mobile/src/sync/**`, `apps/mobile/.maestro/**` hoặc nâng cấp `expo-sqlite` / `react-native`.
+3. **Nghiệm thu cổng giai đoạn (Gate 4, Gate 5 trở đi):** Chốt cổng hoàn thành giai đoạn theo yêu cầu đồ án.
+4. **Ký duyệt trước khi merge vào nhánh chính (Pre-release sign-off):** Chạy đầy đủ cả luồng offline + live two-way sync (`VD-03`).
+
+### 3.3. Giới hạn của môi trường hiện tại (minh bạch)
 
 - **Môi trường agent cục bộ (macOS sandbox):** Không thể tự bật GUI iOS Simulator / Android Emulator hay kết nối mạng tự do trong sandbox chuẩn để kiểm chứng tương tác UI trực tiếp.
-- **GitHub Actions CI (`ubuntu-latest`):** Đủ điều kiện kỹ thuật để chạy headless Android Emulator + Maestro hoàn toàn tự động và xuất ảnh/video/log kết quả làm bằng chứng cho **Cổng Giai đoạn 4**.
+- **GitHub Actions CI (`ubuntu-latest`):** Đủ điều kiện kỹ thuật để chạy headless Android Emulator + Maestro + NestJS/Postgres/Redis hoàn toàn tự động và xuất log/screenshot làm bằng chứng cho **Cổng Giai đoạn 4** và **Cổng Giai đoạn 5 (VD-03)**.

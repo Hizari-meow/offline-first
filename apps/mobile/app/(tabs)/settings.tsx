@@ -1,6 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { getOutboxSummary, listCategories, type CategoryItem } from "../../src/db/queries";
 import type { CategoryType } from "../../src/domain";
@@ -152,15 +163,21 @@ export default function SettingsScreen() {
     <ScreenContainer
       title="Danh mục & Đồng bộ"
       rightAction={
-        <PrimaryButton label="Thêm danh mục" icon="add" onPress={() => openModal(null, null)} />
+        <PrimaryButton
+          testID="btn-open-category-modal"
+          label="Thêm danh mục"
+          icon="add"
+          onPress={() => openModal(null, null)}
+        />
       }
     >
       <Card>
         <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
           Trạng thái Offline-first & Đồng bộ
         </Text>
-        <Text style={[styles.meta, { color: t.textSecondary }]}>
-          Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"} · Trạng thái: {syncStatus}
+        <Text testID="text-sync-status" style={[styles.meta, { color: t.textSecondary }]}>
+          Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"} · Trạng thái:{" "}
+          {syncStatus === "auth_required" ? "cần đăng nhập" : syncStatus}
         </Text>
         <Text style={[styles.meta, { color: t.textSecondary }]}>
           Device ID (SecureStore): {deviceId}
@@ -197,6 +214,7 @@ export default function SettingsScreen() {
         ) : syncUserEmail ? (
           <View style={styles.chipRow}>
             <PrimaryButton
+              testID="btn-auth-sync-now"
               label="Đồng bộ ngay"
               icon="sync-outline"
               onPress={() => void triggerSyncNow()}
@@ -206,33 +224,46 @@ export default function SettingsScreen() {
               variant="secondary"
               onPress={() => void triggerFullResync()}
             />
-            <PrimaryButton label="Đăng xuất" variant="danger" onPress={() => void handleLogout()} />
+            <PrimaryButton
+              testID="btn-auth-logout"
+              label="Đăng xuất"
+              variant="danger"
+              onPress={() => void handleLogout()}
+            />
           </View>
         ) : (
           <View style={styles.authBox}>
             <FormField
+              testID="input-auth-email"
               label="Email"
               value={authEmail}
               onChangeText={setAuthEmail}
               autoCapitalize="none"
               keyboardType="email-address"
               placeholder="you@example.com"
+              returnKeyType="done"
+              onSubmitEditing={() => Keyboard.dismiss()}
             />
             <FormField
+              testID="input-auth-password"
               label="Mật khẩu (tối thiểu 8 ký tự)"
               value={authPassword}
               onChangeText={setAuthPassword}
               secureTextEntry
               placeholder="••••••••"
+              returnKeyType="done"
+              onSubmitEditing={() => Keyboard.dismiss()}
             />
             {authMsg ? <Text style={{ color: t.expense, fontSize: 12 }}>{authMsg}</Text> : null}
             <View style={styles.chipRow}>
               <PrimaryButton
+                testID="btn-auth-login"
                 label={authBusy ? "Đang xử lý..." : "Đăng nhập"}
                 disabled={authBusy}
                 onPress={() => void handleAuth("login")}
               />
               <PrimaryButton
+                testID="btn-auth-register"
                 label="Đăng ký"
                 variant="secondary"
                 disabled={authBusy}
@@ -382,82 +413,94 @@ export default function SettingsScreen() {
               <Ionicons name="close" size={24} color={t.textPrimary} />
             </Pressable>
           </View>
-          <View style={styles.modalBody}>
-            <FormField
-              label="Tên danh mục"
-              value={name}
-              onChangeText={setName}
-              placeholder="Ăn trưa"
-            />
-            <Text style={[styles.label, { color: t.textSecondary }]}>
-              Danh mục cha (tối đa 2 cấp)
-            </Text>
-            <View style={styles.chipRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Cấp 1 (không có cha)"
-                onPress={() => setParentId(null)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: parentId === null ? t.accent : t.surfaceMuted,
-                    borderColor: parentId === null ? t.accent : t.border,
-                  },
-                ]}
-              >
-                <Text style={{ color: parentId === null ? "#FFFFFF" : t.textPrimary }}>
-                  Cấp 1 (Gốc)
-                </Text>
-              </Pressable>
-              {rootCategories
-                .filter((r) => r.id !== editing?.id)
-                .map((r) => {
-                  const active = parentId === r.id;
-                  return (
-                    <Pressable
-                      key={r.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Con của ${r.name}`}
-                      onPress={() => setParentId(r.id)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? t.accent : t.surfaceMuted,
-                          borderColor: active ? t.accent : t.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>{r.name}</Text>
-                    </Pressable>
-                  );
-                })}
-            </View>
-            <Text style={[styles.label, { color: t.textSecondary }]}>Màu nhận diện</Text>
-            <View style={styles.chipRow}>
-              {CATEGORY_COLORS.map((hex) => (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.modalSafe}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <FormField
+                testID="input-category-name"
+                label="Tên danh mục"
+                value={name}
+                onChangeText={setName}
+                placeholder="Ăn trưa"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+              />
+              <Text style={[styles.label, { color: t.textSecondary }]}>
+                Danh mục cha (tối đa 2 cấp)
+              </Text>
+              <View style={styles.chipRow}>
                 <Pressable
-                  key={hex}
                   accessibilityRole="button"
-                  accessibilityLabel={`Chọn màu ${hex}`}
-                  onPress={() => setColor(hex)}
+                  accessibilityLabel="Cấp 1 (không có cha)"
+                  onPress={() => setParentId(null)}
                   style={[
-                    styles.colorSwatch,
+                    styles.chip,
                     {
-                      backgroundColor: hex,
-                      borderWidth: color === hex ? 3 : 0,
-                      borderColor: t.textPrimary,
+                      backgroundColor: parentId === null ? t.accent : t.surfaceMuted,
+                      borderColor: parentId === null ? t.accent : t.border,
                     },
                   ]}
-                />
-              ))}
-            </View>
-            {error ? <Text style={{ color: t.expense, fontWeight: "600" }}>{error}</Text> : null}
-            <PrimaryButton
-              label="Lưu danh mục"
-              icon="checkmark-outline"
-              onPress={() => void handleSave()}
-            />
-          </View>
+                >
+                  <Text style={{ color: parentId === null ? "#FFFFFF" : t.textPrimary }}>
+                    Cấp 1 (Gốc)
+                  </Text>
+                </Pressable>
+                {rootCategories
+                  .filter((r) => r.id !== editing?.id)
+                  .map((r) => {
+                    const active = parentId === r.id;
+                    return (
+                      <Pressable
+                        key={r.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Con của ${r.name}`}
+                        onPress={() => setParentId(r.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? t.accent : t.surfaceMuted,
+                            borderColor: active ? t.accent : t.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>{r.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+              <Text style={[styles.label, { color: t.textSecondary }]}>Màu nhận diện</Text>
+              <View style={styles.chipRow}>
+                {CATEGORY_COLORS.map((hex) => (
+                  <Pressable
+                    key={hex}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Chọn màu ${hex}`}
+                    onPress={() => setColor(hex)}
+                    style={[
+                      styles.colorSwatch,
+                      {
+                        backgroundColor: hex,
+                        borderWidth: color === hex ? 3 : 0,
+                        borderColor: t.textPrimary,
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+              {error ? <Text style={{ color: t.expense, fontWeight: "600" }}>{error}</Text> : null}
+              <PrimaryButton
+                testID="btn-save-category"
+                label="Lưu danh mục"
+                icon="checkmark-outline"
+                onPress={() => void handleSave()}
+              />
+            </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </ScreenContainer>

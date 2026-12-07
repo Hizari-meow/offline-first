@@ -61,7 +61,7 @@ jobs:
         run: docker compose down -v
 
   mobile-e2e-smoke:
-    name: Android Emulator & Maestro Smoke (Non-blocking)
+    name: Android Emulator & Maestro Live Sync Smoke (VD-03)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -91,6 +91,30 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Start Postgres, Redis, and live NestJS API (VD-03)
+        env:
+          DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci_test_jwt_secret_at_least_32_characters_long
+          API_PORT: "3000"
+          TRUST_PROXY: "false"
+        run: |
+          mkdir -p .maestro-debug
+          sudo systemctl stop postgresql redis-server || true
+          docker compose up -d --wait
+          pnpm --filter sync-core build
+          pnpm --filter api prisma:deploy
+          pnpm --filter api build
+          nohup node apps/api/dist/main.js >.maestro-debug/api.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/health >/dev/null; then
+              echo "NestJS API ready on :3000"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/health
+
       - name: Accept Android SDK licenses
         run: |
           ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -99,10 +123,15 @@ jobs:
       - name: Prebuild Android native project
         env:
           EXPO_NO_TELEMETRY: "1"
+          EXPO_PUBLIC_API_URL: http://localhost:3000
+          EXPO_PUBLIC_SYNC_POLL_MS: "2500"
         run: pnpm --filter mobile exec expo prebuild --platform android --non-interactive
 
       - name: Build Android release APK (x86_64)
         working-directory: apps/mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: http://localhost:3000
+          EXPO_PUBLIC_SYNC_POLL_MS: "2500"
         run: |
           ./gradlew assembleRelease \
             -PreactNativeArchitectures=x86_64 \
@@ -122,7 +151,7 @@ jobs:
           "$HOME/.maestro/bin/maestro" --version
           ls -la apps/mobile/android/app/build/outputs/apk/release/
 
-      - name: Run Maestro smoke test on Android Emulator
+      - name: Run Maestro offline + live two-way sync test on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -135,9 +164,13 @@ jobs:
           disable-animations: true
           script: bash scripts/ci-maestro-smoke.sh
 
+      - name: Tear down Docker Compose
+        if: always()
+        run: docker compose down -v
+
       - name: Upload Maestro debug artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: maestro-smoke-output
           path: .maestro-debug

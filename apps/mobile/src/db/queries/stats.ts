@@ -1,4 +1,11 @@
-import { computePercentChange, monthBounds, shiftPeriod, yearBounds } from "../../domain";
+import {
+  computePercentChange,
+  monthBounds,
+  resolveEffectiveCategoryParents,
+  shiftPeriod,
+  yearBounds,
+  type CategoryType,
+} from "../../domain";
 import type { DbExecutor } from "../types";
 
 export interface MonthlyOverview {
@@ -112,33 +119,72 @@ export async function getExpenseByCategory(
   options: { groupByParent?: boolean } = {},
 ): Promise<CategoryExpenseSlice[]> {
   if (options.groupByParent) {
-    return db.getAllAsync<CategoryExpenseSlice>(
-      `WITH grouped AS (
-         SELECT
-           COALESCE(parent.id, child.id) AS category_id,
-           COALESCE(parent.name, child.name, 'Chưa phân loại') AS category_name,
-           COALESCE(parent.color, child.color) AS color,
-           SUM(t.amount_minor) AS total_minor
-         FROM transactions t
-         LEFT JOIN categories child  ON child.id  = t.category_id AND child.deleted_at IS NULL
-         LEFT JOIN categories parent ON parent.id = child.parent_id AND parent.deleted_at IS NULL
-         WHERE t.deleted_at IS NULL
-           AND t.type = 'expense'
-           AND t.occurred_local_date >= ?
-           AND t.occurred_local_date < ?
-         GROUP BY COALESCE(parent.id, child.id), COALESCE(parent.name, child.name, 'Chưa phân loại'), COALESCE(parent.color, child.color)
-       )
-       SELECT
-         category_id,
-         category_name,
-         color,
-         total_minor,
-         ROUND(100.0 * total_minor / SUM(total_minor) OVER (), 1) AS percent
-       FROM grouped
-       ORDER BY total_minor DESC, category_name ASC`,
-      from,
-      to,
-    );
+    const [rawCats, perCat] = await Promise.all([
+      db.getAllAsync<{
+        id: string;
+        parent_id: string | null;
+        name: string;
+        type: CategoryType;
+        color: string | null;
+        deleted_at: string | null;
+      }>(
+        `SELECT id, parent_id, name, type, color, deleted_at
+         FROM categories
+         WHERE deleted_at IS NULL`,
+      ),
+      db.getAllAsync<{ category_id: string | null; total_minor: number }>(
+        `SELECT category_id, SUM(amount_minor) AS total_minor
+         FROM transactions
+         WHERE deleted_at IS NULL
+           AND type = 'expense'
+           AND occurred_local_date >= ?
+           AND occurred_local_date < ?
+         GROUP BY category_id`,
+        from,
+        to,
+      ),
+    ]);
+
+    const effectiveParents = resolveEffectiveCategoryParents(rawCats);
+    const catById = new Map(rawCats.map((c) => [c.id, c]));
+    const totals = new Map<
+      string | null,
+      {
+        category_id: string | null;
+        category_name: string;
+        color: string | null;
+        total_minor: number;
+      }
+    >();
+
+    let grandTotal = 0;
+    for (const row of perCat) {
+      grandTotal += row.total_minor;
+      const cat = row.category_id ? catById.get(row.category_id) : undefined;
+      const targetId = cat ? (effectiveParents.get(cat.id) ?? cat.id) : null;
+      const targetCat = targetId ? catById.get(targetId) : undefined;
+      const existing = totals.get(targetCat ? targetCat.id : null);
+      if (existing) {
+        existing.total_minor += row.total_minor;
+      } else {
+        totals.set(targetCat ? targetCat.id : null, {
+          category_id: targetCat ? targetCat.id : null,
+          category_name: targetCat ? targetCat.name : "Chưa phân loại",
+          color: targetCat ? targetCat.color : null,
+          total_minor: row.total_minor,
+        });
+      }
+    }
+
+    return Array.from(totals.values())
+      .map((entry) => ({
+        ...entry,
+        percent: grandTotal > 0 ? Math.round((1000 * entry.total_minor) / grandTotal) / 10 : 0,
+      }))
+      .sort((a, b) => {
+        if (a.total_minor !== b.total_minor) return b.total_minor - a.total_minor;
+        return a.category_name < b.category_name ? -1 : a.category_name > b.category_name ? 1 : 0;
+      });
   }
 
   return db.getAllAsync<CategoryExpenseSlice>(

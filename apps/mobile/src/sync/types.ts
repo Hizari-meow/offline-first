@@ -7,7 +7,8 @@ import type {
   PushResponse,
 } from "sync-core";
 
-export type SyncStatus = "idle" | "syncing" | "offline" | "paused_clock_drift" | "error";
+export type SyncStatus =
+  "idle" | "syncing" | "offline" | "paused_clock_drift" | "auth_required" | "error";
 
 export interface FailedOutboxItem {
   opId: string;

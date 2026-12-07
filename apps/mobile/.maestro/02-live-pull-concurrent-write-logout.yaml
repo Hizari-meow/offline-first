@@ -1,0 +1,43 @@
+appId: com.hizarimeow.expensetracker
+---
+# Gắn trực tiếp vào app đang chạy (không launchApp mới) để chứng minh polling nền + emitDbChanges tự cập nhật UI (VD-03)
+- extendedWaitUntil:
+    visible: ".*Ca phe Tu May B.*"
+    timeout: 20000
+
+# Ghi thêm giao dịch UI đồng thời trong khi live polling đang chạy (kiểm chứng không kẹt database is locked)
+- tapOn:
+    id: "btn-add-tx"
+- assertVisible: "Thêm giao dịch"
+- tapOn:
+    id: "input-tx-amount"
+- inputText: "42000"
+- scrollUntilVisible:
+    element:
+      id: "input-tx-note"
+    direction: DOWN
+- tapOn:
+    id: "input-tx-note"
+- inputText: "An trua song song"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-save-tx"
+    direction: DOWN
+    visibilityPercentage: 50
+- tapOn:
+    id: "btn-save-tx"
+- extendedWaitUntil:
+    visible: ".*An trua song song.*"
+    timeout: 15000
+
+# Chờ đồng bộ xong rồi đăng xuất sạch
+- tapOn: "Danh mục"
+- extendedWaitUntil:
+    visible: ".*0 pending.*"
+    timeout: 20000
+- tapOn:
+    id: "btn-auth-logout"
+- extendedWaitUntil:
+    visible: ".*Local-only.*"
+    timeout: 15000

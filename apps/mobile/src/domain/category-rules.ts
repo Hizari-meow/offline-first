@@ -1,3 +1,7 @@
+import { resolveEffectiveCategoryParents, type CategoryHierarchyNode } from "sync-core";
+
+export { resolveEffectiveCategoryParents, type CategoryHierarchyNode };
+
 export type CategoryType = "income" | "expense";
 
 export interface CategoryNode {

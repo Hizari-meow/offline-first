@@ -1,6 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { listBudgetProgress, listCategories } from "../../src/db/queries";
 import { formatMoney, parseMoneyInput } from "../../src/domain";
@@ -66,7 +76,14 @@ export default function BudgetsScreen() {
   return (
     <ScreenContainer
       title="Ngân sách"
-      rightAction={<PrimaryButton label="Đặt hạn mức" icon="add" onPress={() => openModal()} />}
+      rightAction={
+        <PrimaryButton
+          testID="btn-open-budget-modal"
+          label="Đặt hạn mức"
+          icon="add"
+          onPress={() => openModal()}
+        />
+      }
     >
       <PeriodStepper period={selectedPeriod} onChange={setSelectedPeriod} />
 
@@ -181,47 +198,59 @@ export default function BudgetsScreen() {
             </Pressable>
           </View>
 
-          <View style={styles.modalBody}>
-            <Text style={[styles.label, { color: t.textSecondary }]}>Chọn danh mục chi tiêu</Text>
-            <View style={styles.chipRow}>
-              {expenseCategoriesQuery.data.map((cat) => {
-                const active = cat.id === categoryId;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Danh mục ${cat.name}`}
-                    onPress={() => setCategoryId(cat.id)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? t.accent : t.surfaceMuted,
-                        borderColor: active ? t.accent : t.border,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>
-                      {cat.parent_id ? `↳ ${cat.name}` : cat.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.modalSafe}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={[styles.label, { color: t.textSecondary }]}>Chọn danh mục chi tiêu</Text>
+              <View style={styles.chipRow}>
+                {expenseCategoriesQuery.data.map((cat) => {
+                  const active = cat.id === categoryId;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Danh mục ${cat.name}`}
+                      onPress={() => setCategoryId(cat.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? t.accent : t.surfaceMuted,
+                          borderColor: active ? t.accent : t.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>
+                        {cat.parent_id ? `↳ ${cat.name}` : cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-            <FormField
-              label="Hạn mức tháng (VND)"
-              value={limitInput}
-              onChangeText={setLimitInput}
-              keyboardType="numeric"
-              placeholder="2000000"
-            />
-            {error ? <Text style={{ color: t.expense, fontWeight: "600" }}>{error}</Text> : null}
-            <PrimaryButton
-              label="Lưu ngân sách"
-              icon="checkmark-outline"
-              onPress={() => void handleSave()}
-            />
-          </View>
+              <FormField
+                testID="input-budget-limit"
+                label="Hạn mức tháng (VND)"
+                value={limitInput}
+                onChangeText={setLimitInput}
+                keyboardType="numeric"
+                placeholder="2000000"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+              />
+              {error ? <Text style={{ color: t.expense, fontWeight: "600" }}>{error}</Text> : null}
+              <PrimaryButton
+                testID="btn-save-budget"
+                label="Lưu ngân sách"
+                icon="checkmark-outline"
+                onPress={() => void handleSave()}
+              />
+            </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </ScreenContainer>

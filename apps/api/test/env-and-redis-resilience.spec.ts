@@ -62,4 +62,40 @@ describe("Production env validation & Redis outage resilience (ADR-0011)", () =>
       warnSpy.mockRestore();
     }
   });
+
+  it("ADR-0011: throttles Redis outage warning logs to at most once every 10 seconds", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      const brokenRedis = {
+        getClient() {
+          return {
+            eval: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")),
+          };
+        },
+      } as unknown as RedisService;
+
+      const storage = new RedisThrottlerStorage(brokenRedis);
+
+      nowSpy.mockReturnValue(1_000_000);
+      await storage.increment("ip-1", 60_000, 10, 0, "default");
+
+      nowSpy.mockReturnValue(1_001_000);
+      await storage.increment("ip-2", 60_000, 10, 0, "default");
+
+      nowSpy.mockReturnValue(1_009_999);
+      await storage.increment("ip-3", 60_000, 10, 0, "default");
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      nowSpy.mockReturnValue(1_010_000);
+      await storage.increment("ip-4", 60_000, 10, 0, "default");
+
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy).toHaveBeenLastCalledWith(expect.stringContaining("suppressed=2"));
+    } finally {
+      nowSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });

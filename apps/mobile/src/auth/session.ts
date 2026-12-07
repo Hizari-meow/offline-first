@@ -55,11 +55,11 @@ export function createAuthSession(deps: {
   let inFlightRefresh: Promise<string> | null = null;
 
   async function saveTokens(accessToken: string, refreshToken: string): Promise<void> {
+    // ADR-0012 (Accepted): Ghi bền RT2 xuống SecureStore TRƯỚC AT2 & RAM cache,
+    // để nếu OS kill giữa chừng không bị giữ AT2 mà mất RT2.
+    await deps.secureStore.setItemAsync(KEY_REFRESH_TOKEN, refreshToken);
+    await deps.secureStore.setItemAsync(KEY_ACCESS_TOKEN, accessToken);
     cachedAccessToken = accessToken;
-    await Promise.all([
-      deps.secureStore.setItemAsync(KEY_ACCESS_TOKEN, accessToken),
-      deps.secureStore.setItemAsync(KEY_REFRESH_TOKEN, refreshToken),
-    ]);
   }
 
   async function saveUser(user: SessionUser): Promise<void> {

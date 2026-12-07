@@ -78,19 +78,21 @@ export class SyncService {
               merged.id,
             );
             if (conflict) {
-              const nowIso = new Date().toISOString();
+              // Dùng mốc thời gian tất định từ 2 bản ghi để đa thiết bị hội tụ cùng updated_at/deleted_at (Giai đoạn 5).
+              const conflictIso =
+                merged.updated_at > conflict.updated_at ? merged.updated_at : conflict.updated_at;
               if (merged.id < conflict.id) {
                 version += 1;
                 await this.repo.upsert(
                   tx,
                   "budget",
                   userId,
-                  { ...conflict, deleted_at: nowIso, updated_at: nowIso },
+                  { ...conflict, deleted_at: conflictIso, updated_at: conflictIso },
                   version,
                 );
               } else {
-                merged.deleted_at = nowIso;
-                merged.updated_at = nowIso;
+                merged.deleted_at = conflictIso;
+                merged.updated_at = conflictIso;
               }
             }
           }

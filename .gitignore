@@ -26,6 +26,8 @@ ios/
 
 # Testing & coverage
 coverage/
+.maestro-debug/
+maestro-debug/
 
 # OS & Editor
 .DS_Store

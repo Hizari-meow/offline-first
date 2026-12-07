@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../src/auth/auth.service";
+import { EntityRepo } from "../src/sync/entity.repo";
 import { SyncService } from "../src/sync/sync.service";
 import {
   closeTestContext,
@@ -67,6 +68,63 @@ describe("SyncService concurrency integration (per-user locked counter)", () => 
       expect(tail.changes.map((c) => c.record.server_version)).toEqual(
         [1, 2, 3, 4, 5, 6].filter((v) => v > cursor),
       );
+    }
+  });
+
+  it("keeps versions serialized even when transaction overlap is forced via pg_sleep", async () => {
+    const { user } = await auth.register("overlap@example.com", "StrongPassword123!");
+    const repo = ctx.app.get(EntityRepo);
+    const original = repo.assertReferencesBelongToUser.bind(repo);
+
+    // Chèn trễ bên trong transaction (ngay sau điểm đọc last_version):
+    // Nếu bỏ `SELECT ... FOR UPDATE`, hai request cùng đọc version=0 và đụng unique / trùng version.
+    const spy = vi
+      .spyOn(repo, "assertReferencesBelongToUser")
+      .mockImplementation(async (tx, uId, entity, rec) => {
+        await original(tx, uId, entity, rec);
+        await tx.$executeRawUnsafe("SELECT pg_sleep(0.15)");
+      });
+
+    try {
+      const [r1, r2] = await Promise.all([
+        sync.push(user.id, {
+          deviceId: "01950000-0000-7000-8000-555555555551",
+          ops: [
+            {
+              opId: "01950000-0000-7000-8000-e10000000001",
+              entity: "wallet",
+              payload: makeWalletPayload({
+                id: "01950000-0000-7000-8000-f10000000001",
+                name: "Ví A",
+              }),
+            },
+          ],
+        }),
+        sync.push(user.id, {
+          deviceId: "01950000-0000-7000-8000-555555555552",
+          ops: [
+            {
+              opId: "01950000-0000-7000-8000-e10000000002",
+              entity: "wallet",
+              payload: makeWalletPayload({
+                id: "01950000-0000-7000-8000-f10000000002",
+                name: "Ví B",
+              }),
+            },
+          ],
+        }),
+      ]);
+
+      const versions = [r1.results[0], r2.results[0]]
+        .map((item) => {
+          expect(item?.status).toBe("applied");
+          return item?.status === "applied" ? item.serverVersion : -1;
+        })
+        .sort((a, b) => a - b);
+
+      expect(versions).toEqual([1, 2]);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

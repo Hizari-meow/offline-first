@@ -1,4 +1,10 @@
-import { computeBudgetStatus, monthBounds, type BudgetStatus } from "../../domain";
+import {
+  computeBudgetStatus,
+  monthBounds,
+  resolveEffectiveCategoryParents,
+  type BudgetStatus,
+  type CategoryType,
+} from "../../domain";
 import type { DbExecutor } from "../types";
 
 export interface BudgetProgressItem {
@@ -23,7 +29,6 @@ interface BudgetRow {
   category_icon: string | null;
   period: string;
   limit_minor: number;
-  spent_minor: number;
 }
 
 export async function listBudgetProgress(
@@ -31,41 +36,59 @@ export async function listBudgetProgress(
   period: string,
 ): Promise<BudgetProgressItem[]> {
   const { monthStart, nextMonthStart } = monthBounds(period);
-  const rows = await db.getAllAsync<BudgetRow>(
-    `SELECT
-       b.id,
-       b.category_id,
-       c.name AS category_name,
-       c.color AS category_color,
-       c.icon AS category_icon,
-       b.period,
-       b.limit_minor,
-       COALESCE(SUM(t.amount_minor), 0) AS spent_minor
-     FROM budgets b
-     JOIN categories c
-       ON c.id = b.category_id
-      AND c.deleted_at IS NULL
-     LEFT JOIN transactions t
-       ON t.deleted_at IS NULL
-      AND t.type = 'expense'
-      AND t.occurred_local_date >= ?
-      AND t.occurred_local_date < ?
-      AND t.category_id IN (
-        SELECT id FROM categories
-        WHERE deleted_at IS NULL
-          AND (id = b.category_id OR parent_id = b.category_id)
-      )
-     WHERE b.deleted_at IS NULL
-       AND b.period = ?
-     GROUP BY b.id, b.category_id, c.name, c.color, c.icon, b.period, b.limit_minor`,
-    monthStart,
-    nextMonthStart,
-    period,
-  );
+  const [budgets, livingCats, perCatExpense] = await Promise.all([
+    db.getAllAsync<BudgetRow>(
+      `SELECT
+         b.id,
+         b.category_id,
+         c.name AS category_name,
+         c.color AS category_color,
+         c.icon AS category_icon,
+         b.period,
+         b.limit_minor
+       FROM budgets b
+       JOIN categories c
+         ON c.id = b.category_id
+        AND c.deleted_at IS NULL
+       WHERE b.deleted_at IS NULL
+         AND b.period = ?`,
+      period,
+    ),
+    db.getAllAsync<{
+      id: string;
+      parent_id: string | null;
+      type: CategoryType;
+      deleted_at: string | null;
+    }>(`SELECT id, parent_id, type, deleted_at FROM categories WHERE deleted_at IS NULL`),
+    db.getAllAsync<{ category_id: string; spent_minor: number }>(
+      `SELECT category_id, SUM(amount_minor) AS spent_minor
+       FROM transactions
+       WHERE deleted_at IS NULL
+         AND type = 'expense'
+         AND category_id IS NOT NULL
+         AND occurred_local_date >= ?
+         AND occurred_local_date < ?
+       GROUP BY category_id`,
+      monthStart,
+      nextMonthStart,
+    ),
+  ]);
 
-  return rows
+  const effectiveParents = resolveEffectiveCategoryParents(livingCats);
+  const spentByCategory = new Map<string, number>();
+  for (const row of perCatExpense) {
+    spentByCategory.set(row.category_id, row.spent_minor);
+  }
+
+  return budgets
     .map((row) => {
-      const calc = computeBudgetStatus(row.spent_minor, row.limit_minor);
+      let spentMinor = spentByCategory.get(row.category_id) ?? 0;
+      for (const [catId, effParent] of effectiveParents) {
+        if (effParent === row.category_id) {
+          spentMinor += spentByCategory.get(catId) ?? 0;
+        }
+      }
+      const calc = computeBudgetStatus(spentMinor, row.limit_minor);
       return {
         id: row.id,
         category_id: row.category_id,
@@ -74,7 +97,7 @@ export async function listBudgetProgress(
         category_icon: row.category_icon,
         period: row.period,
         limit_minor: row.limit_minor,
-        spent_minor: row.spent_minor,
+        spent_minor: spentMinor,
         remaining_minor: calc.remainingMinor,
         percent_used: calc.percentUsed,
         status: calc.status,

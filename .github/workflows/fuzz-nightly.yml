@@ -1,0 +1,29 @@
+name: Sync Chaos Fuzz (Nightly)
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      random_seeds:
+        description: "Số seed ngẫu nhiên chạy thêm ngoài 5 seed cố định"
+        required: false
+        default: "50"
+
+jobs:
+  chaos-fuzz:
+    name: Seeded Model-Based Sync Chaos Fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter sync-core build
+      - name: Run 50+ random chaos seeds across 3 SQLite devices + reference server
+        env:
+          FUZZ_RANDOM_COUNT: ${{ github.event.inputs.random_seeds || '50' }}
+        run: pnpm --filter mobile test -- sync-chaos-fuzz.test.ts

@@ -1,7 +1,7 @@
 import { MERGEABLE_FIELDS, type EntityName, type SyncRecord } from "sync-core";
 import { uuidv7 } from "uuidv7";
 import { emitDbChanges } from "../db/events";
-import { readRecord, writeRecord } from "../db/records";
+import { readRecord, restoreSuppressedBudgetIfFree, writeRecord } from "../db/records";
 import type { DbClient, DbExecutor } from "../db/types";
 import { SEED_CREATED_AT, SEED_HLC } from "../domain";
 import type { ClockPort } from "./clock";
@@ -110,6 +110,9 @@ async function applyMutationInTxn(
   next.updated_at = stampIso;
 
   await writeRecord(txn, item.entity, next);
+  if (item.entity === "budget" && next.deleted_at !== null) {
+    await restoreSuppressedBudgetIfFree(txn, String(next.category_id), String(next.period));
+  }
 
   // ADR-0004: giữ nguyên created_at nếu đã có dòng 'pending'; tuyệt đối không đụng dòng 'sending'
   const pending = await txn.getFirstAsync<{ op_id: string }>(

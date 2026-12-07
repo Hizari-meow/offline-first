@@ -1,0 +1,176 @@
+appId: com.hizarimeow.expensetracker
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: unset
+- tapOn:
+    id: "android:id/aerr_close"
+    optional: true
+- extendedWaitUntil:
+    visible: "Tổng quan & Ví"
+    timeout: 25000
+- assertVisible: ".*Tiền mặt.*"
+
+# 1. Tạo ví mới & kiểm chứng ADR-0007 (chỉ lưu trữ, không xóa; số dư != 0 vẫn hiển thị)
+- tapOn:
+    id: "btn-open-wallet-modal"
+- extendedWaitUntil:
+    visible: "Thêm ví mới"
+    timeout: 10000
+- tapOn:
+    id: "input-wallet-name"
+- inputText: "Vi Tiet Kiem"
+- pressKey: Enter
+- tapOn:
+    id: "input-wallet-opening"
+- eraseText: 4
+- inputText: "100000"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-save-wallet"
+    direction: DOWN
+- tapOn:
+    id: "btn-save-wallet"
+- extendedWaitUntil:
+    visible: ".*Vi Tiet Kiem.*"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "btn-archive-wallet-Vi Tiet Kiem"
+    direction: DOWN
+- tapOn:
+    id: "btn-archive-wallet-Vi Tiet Kiem"
+- extendedWaitUntil:
+    visible: ".*Vi Tiet Kiem.*Đã lưu trữ.*"
+    timeout: 10000
+
+# 2. Tạo giao dịch offline
+- scrollUntilVisible:
+    element:
+      id: "btn-quick-add"
+    direction: UP
+- tapOn:
+    id: "btn-quick-add"
+- assertVisible: "Thêm giao dịch"
+- tapOn:
+    id: "input-tx-amount"
+- inputText: "55000"
+- scrollUntilVisible:
+    element:
+      id: "input-tx-note"
+    direction: DOWN
+- tapOn:
+    id: "input-tx-note"
+- inputText: "Bun bo Hue"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-save-tx"
+    direction: DOWN
+    visibilityPercentage: 50
+- tapOn:
+    id: "btn-save-tx"
+- extendedWaitUntil:
+    visible: ".*55[.,]000.*"
+    timeout: 15000
+
+# 3. Khởi động lại app để chứng minh expo-sqlite bền vững
+- stopApp
+- launchApp:
+    clearState: false
+    permissions:
+      all: unset
+- tapOn:
+    id: "android:id/aerr_close"
+    optional: true
+- extendedWaitUntil:
+    visible: "Tổng quan & Ví"
+    timeout: 25000
+- assertVisible: ".*55[.,]000.*"
+- scrollUntilVisible:
+    element: ".*Vi Tiet Kiem.*Đã lưu trữ.*"
+    direction: DOWN
+- assertVisible: ".*Vi Tiet Kiem.*Đã lưu trữ.*"
+
+# 4. Đặt ngân sách tháng hiện tại
+- tapOn: "Ngân sách"
+- extendedWaitUntil:
+    visible: "Ngân sách"
+    timeout: 10000
+- tapOn:
+    id: "btn-open-budget-modal"
+- extendedWaitUntil:
+    visible: "Chọn danh mục chi tiêu"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "input-budget-limit"
+    direction: DOWN
+- tapOn:
+    id: "input-budget-limit"
+- inputText: "2000000"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-save-budget"
+    direction: DOWN
+- tapOn:
+    id: "btn-save-budget"
+- extendedWaitUntil:
+    visible: ".*2[.,]000[.,]000.*"
+    timeout: 15000
+
+# 5. Thêm danh mục tùy biến
+- tapOn: "Danh mục"
+- extendedWaitUntil:
+    visible: "Danh mục & Đồng bộ"
+    timeout: 10000
+- tapOn:
+    id: "btn-open-category-modal"
+- extendedWaitUntil:
+    visible: "Thêm danh mục"
+    timeout: 10000
+- tapOn:
+    id: "input-category-name"
+- inputText: "Sach vo"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-save-category"
+    direction: DOWN
+- tapOn:
+    id: "btn-save-category"
+- scrollUntilVisible:
+    element: ".*Sach vo.*"
+    direction: DOWN
+- assertVisible: ".*Sach vo.*"
+
+# 6. Đăng ký tài khoản với backend thật & chờ đồng bộ hết outbox (ADR-0006 + ADR-0010)
+- scrollUntilVisible:
+    element:
+      id: "input-auth-email"
+    direction: UP
+- tapOn:
+    id: "input-auth-email"
+- inputText: "e2e-sync@example.com"
+- pressKey: Enter
+- tapOn:
+    id: "input-auth-password"
+- inputText: "StrongPass123!"
+- pressKey: Enter
+- tapOn:
+    id: "btn-auth-register"
+- extendedWaitUntil:
+    visible: ".*e2e-sync@example.com.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*0 pending.*"
+    timeout: 20000
+
+# 7. Chuyển sẵn sang tab Giao dịch và giữ app chạy nền trước để Flow 2 kiểm chứng live pull
+- tapOn: "Giao dịch"
+- extendedWaitUntil:
+    visible: ".*Bun bo Hue.*"
+    timeout: 10000

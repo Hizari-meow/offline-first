@@ -1,5 +1,6 @@
 import { ENTITY_NAMES, type EntityName, type PullResponse } from "sync-core";
 import { uuidv7 } from "uuidv7";
+import { emitDbChanges } from "../db/events";
 import { TABLE_BY_ENTITY, readRecord } from "../db/records";
 import { seedDefaults } from "../db/seed";
 import type { DbClient, DbExecutor } from "../db/types";
@@ -84,6 +85,7 @@ export async function clearLocalUserData(db: DbClient, reseed = true): Promise<v
   if (reseed) {
     await seedDefaults(db);
   }
+  emitDbChanges(["wallet", "category", "transaction", "budget"]);
 }
 
 export async function countUnsyncedOutboxOps(db: DbExecutor): Promise<number> {

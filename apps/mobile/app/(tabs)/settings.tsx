@@ -192,6 +192,8 @@ export default function SettingsScreen() {
         mode === "login"
           ? await loginAndSync(authEmail, authPassword)
           : await registerAndSync(authEmail, authPassword);
+      setAuthEmail("");
+      setAuthPassword("");
       if (outcome === "needs_choice") {
         setAuthMsg("Tài khoản đã có dữ liệu trên server. Hãy chọn Gộp hoặc Xóa dữ liệu local.");
       }
@@ -240,9 +242,11 @@ export default function SettingsScreen() {
         <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
           Trạng thái Offline-first & Đồng bộ
         </Text>
+        <Text testID="text-sync-account" style={[styles.meta, { color: t.textSecondary }]}>
+          Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"}
+        </Text>
         <Text testID="text-sync-status" style={[styles.meta, { color: t.textSecondary }]}>
-          Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"} · Trạng thái:{" "}
-          {syncStatusLabel}
+          Trạng thái: {syncStatusLabel}
         </Text>
         <Text style={[styles.meta, { color: t.textSecondary }]}>
           Device ID (SecureStore): {deviceId}

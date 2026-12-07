@@ -49,17 +49,19 @@ dump_failure_context() {
   "$ADB" shell cat /data/local/tmp/ui.xml >.maestro-debug/ui.xml 2>/dev/null || true
   cp -R "$HOME/.maestro/tests" .maestro-debug/tests 2>/dev/null || true
   UI_SUMMARY=$(python3 -c '
-import re, os, xml.etree.ElementTree as ET
-if os.path.exists(".maestro-debug/ui.xml"):
+import os, xml.etree.ElementTree as ET
+if os.path.exists(".maestro-debug/ui.xml") and os.path.getsize(".maestro-debug/ui.xml") > 0:
     root = ET.parse(".maestro-debug/ui.xml").getroot()
     vals = []
     for n in root.iter("node"):
-        if n.attrib.get("visible-to-user") != "true":
+        if n.attrib.get("visible-to-user", "true") != "true":
             continue
         for k in ("resource-id", "text", "content-desc"):
             v = n.attrib.get(k, "").strip()
             if v:
                 vals.append(v)
+    if not vals:
+        vals = [n.attrib.get(k, "").strip() for n in root.iter("node") for k in ("resource-id", "text", "content-desc") if n.attrib.get(k, "").strip()]
     head, tail = vals[:20], vals[-20:] if len(vals) > 20 else []
     print(" | ".join(head) + (" ||TAIL|| " + " | ".join(tail) if tail else ""))
 ' 2>/dev/null || true)

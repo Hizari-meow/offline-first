@@ -22,24 +22,37 @@ appId: com.hizarimeow.expensetracker
     id: "btn-auth-login"
 - scrollUntilVisible:
     element:
-      id: "text-sync-status"
+      id: "text-sync-account"
     direction: UP
     visibilityPercentage: 100
 - extendedWaitUntil:
-    visible: ".*e2e-sync@example.com.*"
+    visible: "Tài khoản: e2e-sync@example.com"
     timeout: 45000
+- extendedWaitUntil:
+    visible: ".*0 pending.*"
+    timeout: 30000
 - extendedWaitUntil:
     visible: ".*Đã đồng bộ.*"
     timeout: 30000
 
 # 1. Đồng bộ lại toàn bộ (full resync giữ outbox, đặt cursor = 0)
+- scrollUntilVisible:
+    element:
+      id: "btn-full-resync"
+    direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-full-resync"
-- extendedWaitUntil:
-    visible: ".*Đã đồng bộ.*"
-    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "text-sync-account"
+    direction: UP
+    visibilityPercentage: 100
 - extendedWaitUntil:
     visible: ".*0 pending.*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*Đã đồng bộ.*"
     timeout: 30000
 
 # 2. Kiểm tra biểu đồ 12 tháng trên tab Thống kê
@@ -149,6 +162,11 @@ appId: com.hizarimeow.expensetracker
 - extendedWaitUntil:
     visible: "Xác nhận xóa tài khoản"
     timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "btn-confirm-delete-account"
+    direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-confirm-delete-account"
 - extendedWaitUntil:

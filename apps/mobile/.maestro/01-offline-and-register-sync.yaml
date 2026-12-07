@@ -173,7 +173,7 @@ appId: com.hizarimeow.expensetracker
     id: "btn-auth-register"
 - scrollUntilVisible:
     element:
-      id: "text-sync-status"
+      id: "text-sync-account"
     direction: UP
     visibilityPercentage: 100
 - extendedWaitUntil:

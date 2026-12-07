@@ -95,7 +95,8 @@ appId: com.hizarimeow.expensetracker
 - assertVisible: ".*Vi Tiet Kiem.*Đã lưu trữ.*"
 
 # 4. Đặt ngân sách tháng hiện tại
-- tapOn: "Ngân sách"
+- tapOn:
+    id: "tab-budgets"
 - extendedWaitUntil:
     visible: "Ngân sách"
     timeout: 10000
@@ -123,7 +124,8 @@ appId: com.hizarimeow.expensetracker
     timeout: 15000
 
 # 5. Thêm danh mục tùy biến
-- tapOn: "Danh mục"
+- tapOn:
+    id: "tab-settings"
 - extendedWaitUntil:
     visible: "Danh mục & Đồng bộ"
     timeout: 10000
@@ -160,7 +162,11 @@ appId: com.hizarimeow.expensetracker
     id: "input-auth-password"
 - inputText: "StrongPass123!"
 - pressKey: Enter
-- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "btn-auth-register"
+    direction: DOWN
+    visibilityPercentage: 50
 - tapOn:
     id: "btn-auth-register"
 - extendedWaitUntil:
@@ -171,7 +177,8 @@ appId: com.hizarimeow.expensetracker
     timeout: 20000
 
 # 7. Chuyển sẵn sang tab Giao dịch và giữ app chạy nền trước để Flow 2 kiểm chứng live pull
-- tapOn: "Giao dịch"
+- tapOn:
+    id: "tab-transactions"
 - extendedWaitUntil:
     visible: ".*Bun bo Hue.*"
     timeout: 10000

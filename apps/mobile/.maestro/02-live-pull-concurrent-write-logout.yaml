@@ -32,7 +32,8 @@ appId: com.hizarimeow.expensetracker
     timeout: 15000
 
 # Chờ đồng bộ xong rồi đăng xuất sạch
-- tapOn: "Danh mục"
+- tapOn:
+    id: "tab-settings"
 - extendedWaitUntil:
     visible: ".*0 pending.*"
     timeout: 20000

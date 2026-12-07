@@ -13,6 +13,11 @@ appId: com.hizarimeow.expensetracker
     id: "input-auth-password"
 - inputText: "StrongPass123!"
 - pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-auth-login"
+    direction: DOWN
+    visibilityPercentage: 50
 - tapOn:
     id: "btn-auth-login"
 - extendedWaitUntil:
@@ -33,15 +38,22 @@ appId: com.hizarimeow.expensetracker
     timeout: 15000
 
 # 2. Kiểm tra biểu đồ 12 tháng trên tab Thống kê
-- tapOn: "Thống kê"
-- extendedWaitUntil:
-    visible: ".*Xu hướng 12 tháng.*"
-    timeout: 10000
+- tapOn:
+    id: "tab-stats"
+- scrollUntilVisible:
+    element: ".*Xu hướng 12 tháng.*"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "chart-yearly-monthly"
+    direction: DOWN
+    visibilityPercentage: 50
 - assertVisible:
     id: "chart-yearly-monthly"
 
 # 3. Xuất CSV & xác minh dữ liệu giao dịch đã sync
-- tapOn: "Danh mục"
+- tapOn:
+    id: "tab-settings"
 - scrollUntilVisible:
     element:
       id: "btn-export-csv"
@@ -49,9 +61,14 @@ appId: com.hizarimeow.expensetracker
 - tapOn:
     id: "btn-export-csv"
 - extendedWaitUntil:
-    visible: ".*Bun bo Hue.*"
-    timeout: 15000
-- assertVisible: ".*An trua song song.*"
+    visible: "Xem trước CSV"
+    timeout: 10000
+- scrollUntilVisible:
+    element: ".*An trua song song.*"
+    direction: DOWN
+- scrollUntilVisible:
+    element: ".*Bun bo Hue.*"
+    direction: DOWN
 - tapOn:
     id: "btn-close-csv-modal"
 
@@ -94,6 +111,11 @@ appId: com.hizarimeow.expensetracker
     id: "input-unlock-pin"
 - inputText: "1234"
 - pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-unlock-pin"
+    direction: DOWN
+    visibilityPercentage: 50
 - tapOn:
     id: "btn-unlock-pin"
 - extendedWaitUntil:
@@ -119,5 +141,9 @@ appId: com.hizarimeow.expensetracker
 - tapOn:
     id: "btn-confirm-delete-account"
 - extendedWaitUntil:
-    visible: ".*Local-only.*"
+    notVisible: "Xác nhận xóa tài khoản"
     timeout: 20000
+- scrollUntilVisible:
+    element: ".*Local-only.*"
+    direction: UP
+- assertVisible: ".*Local-only.*"

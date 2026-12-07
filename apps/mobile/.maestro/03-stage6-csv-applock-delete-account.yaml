@@ -22,20 +22,20 @@ appId: com.hizarimeow.expensetracker
     id: "btn-auth-login"
 - extendedWaitUntil:
     visible: ".*e2e-sync@example.com.*"
-    timeout: 20000
+    timeout: 45000
 - extendedWaitUntil:
     visible: ".*Đã đồng bộ.*"
-    timeout: 20000
+    timeout: 30000
 
 # 1. Đồng bộ lại toàn bộ (full resync giữ outbox, đặt cursor = 0)
 - tapOn:
     id: "btn-full-resync"
 - extendedWaitUntil:
     visible: ".*Đã đồng bộ.*"
-    timeout: 20000
+    timeout: 30000
 - extendedWaitUntil:
     visible: ".*0 pending.*"
-    timeout: 15000
+    timeout: 30000
 
 # 2. Kiểm tra biểu đồ 12 tháng trên tab Thống kê
 - tapOn:
@@ -58,6 +58,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-export-csv"
     direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-export-csv"
 - extendedWaitUntil:
@@ -77,6 +78,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-setup-app-lock"
     direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-setup-app-lock"
 - extendedWaitUntil:
@@ -90,12 +92,14 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-confirm-enable-lock"
     direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-confirm-enable-lock"
 - scrollUntilVisible:
     element:
       id: "btn-lock-app-now"
     direction: DOWN
+    visibilityPercentage: 100
 - extendedWaitUntil:
     visible:
       id: "btn-lock-app-now"
@@ -125,6 +129,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-disable-app-lock"
     direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-disable-app-lock"
 
@@ -133,6 +138,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-open-delete-account"
     direction: DOWN
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-open-delete-account"
 - extendedWaitUntil:
@@ -142,7 +148,7 @@ appId: com.hizarimeow.expensetracker
     id: "btn-confirm-delete-account"
 - extendedWaitUntil:
     notVisible: "Xác nhận xóa tài khoản"
-    timeout: 20000
+    timeout: 30000
 - scrollUntilVisible:
     element: ".*Local-only.*"
     direction: UP

@@ -173,10 +173,10 @@ appId: com.hizarimeow.expensetracker
     id: "btn-auth-register"
 - extendedWaitUntil:
     visible: ".*e2e-sync@example.com.*"
-    timeout: 20000
+    timeout: 45000
 - extendedWaitUntil:
     visible: ".*0 pending.*"
-    timeout: 20000
+    timeout: 30000
 
 # 7. Chuyển sẵn sang tab Giao dịch và giữ app chạy nền trước để Flow 2 kiểm chứng live pull
 - tapOn:

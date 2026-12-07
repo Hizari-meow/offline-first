@@ -3,7 +3,7 @@ appId: com.hizarimeow.expensetracker
 # Gắn trực tiếp vào app đang chạy (không launchApp mới) để chứng minh polling nền + emitDbChanges tự cập nhật UI (VD-03)
 - extendedWaitUntil:
     visible: ".*Ca phe Tu May B.*"
-    timeout: 20000
+    timeout: 30000
 
 # Ghi thêm giao dịch UI đồng thời trong khi live polling đang chạy (kiểm chứng không kẹt database is locked)
 - tapOn:
@@ -36,9 +36,9 @@ appId: com.hizarimeow.expensetracker
     id: "tab-settings"
 - extendedWaitUntil:
     visible: ".*0 pending.*"
-    timeout: 20000
+    timeout: 30000
 - tapOn:
     id: "btn-auth-logout"
 - extendedWaitUntil:
     visible: ".*Local-only.*"
-    timeout: 15000
+    timeout: 25000

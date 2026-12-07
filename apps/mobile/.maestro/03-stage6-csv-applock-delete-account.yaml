@@ -17,7 +17,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-auth-login"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-auth-login"
 - extendedWaitUntil:
@@ -47,7 +47,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "chart-yearly-monthly"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - assertVisible:
     id: "chart-yearly-monthly"
 
@@ -115,7 +115,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-unlock-pin"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-unlock-pin"
 - extendedWaitUntil:

@@ -40,6 +40,8 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-archive-wallet-Vi Tiet Kiem"
     direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "btn-archive-wallet-Vi Tiet Kiem"
 - extendedWaitUntil:
@@ -69,7 +71,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-save-tx"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-save-tx"
 - extendedWaitUntil:
@@ -166,7 +168,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-auth-register"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: "btn-auth-register"
 - extendedWaitUntil:

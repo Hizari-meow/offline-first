@@ -49,12 +49,19 @@ dump_failure_context() {
   "$ADB" shell cat /data/local/tmp/ui.xml >.maestro-debug/ui.xml 2>/dev/null || true
   cp -R "$HOME/.maestro/tests" .maestro-debug/tests 2>/dev/null || true
   UI_SUMMARY=$(python3 -c '
-import re, os
-xml = open(".maestro-debug/ui.xml", errors="ignore").read() if os.path.exists(".maestro-debug/ui.xml") else ""
-vals = [m for m in re.findall(r"(?:text|content-desc|resource-id)=\"([^\"]+)\"", xml) if m.strip()]
-head = vals[:20]
-tail = vals[-20:] if len(vals) > 20 else []
-print(" | ".join(head) + (" ||TAIL|| " + " | ".join(tail) if tail else ""))
+import re, os, xml.etree.ElementTree as ET
+if os.path.exists(".maestro-debug/ui.xml"):
+    root = ET.parse(".maestro-debug/ui.xml").getroot()
+    vals = []
+    for n in root.iter("node"):
+        if n.attrib.get("visible-to-user") != "true":
+            continue
+        for k in ("resource-id", "text", "content-desc"):
+            v = n.attrib.get(k, "").strip()
+            if v:
+                vals.append(v)
+    head, tail = vals[:20], vals[-20:] if len(vals) > 20 else []
+    print(" | ".join(head) + (" ||TAIL|| " + " | ".join(tail) if tail else ""))
 ' 2>/dev/null || true)
   APP_LOG=$(grep -iE 'ReactNative|Expo|SQLite|SecureStore|expensetracker|AndroidRuntime|FATAL|chromium|libc' .maestro-debug/logcat.txt | tail -n 12 | tr '\n' ' ' | cut -c1-900 || true)
   FOCUS_WIN=$("$ADB" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tr '\n' ' ' | cut -c1-400 || true)

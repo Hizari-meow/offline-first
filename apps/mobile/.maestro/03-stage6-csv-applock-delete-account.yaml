@@ -20,6 +20,11 @@ appId: com.hizarimeow.expensetracker
     visibilityPercentage: 100
 - tapOn:
     id: "btn-auth-login"
+- scrollUntilVisible:
+    element:
+      id: "text-sync-status"
+    direction: UP
+    visibilityPercentage: 100
 - extendedWaitUntil:
     visible: ".*e2e-sync@example.com.*"
     timeout: 45000
@@ -152,4 +157,5 @@ appId: com.hizarimeow.expensetracker
 - scrollUntilVisible:
     element: ".*Local-only.*"
     direction: UP
+    visibilityPercentage: 100
 - assertVisible: ".*Local-only.*"

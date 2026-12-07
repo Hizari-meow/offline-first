@@ -171,6 +171,11 @@ appId: com.hizarimeow.expensetracker
     visibilityPercentage: 100
 - tapOn:
     id: "btn-auth-register"
+- scrollUntilVisible:
+    element:
+      id: "text-sync-status"
+    direction: UP
+    visibilityPercentage: 100
 - extendedWaitUntil:
     visible: ".*e2e-sync@example.com.*"
     timeout: 45000

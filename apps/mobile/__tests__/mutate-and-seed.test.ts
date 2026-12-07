@@ -1,6 +1,7 @@
 import { SEED_HLC, seedEntityId } from "../src/domain";
 import { migrate } from "../src/db/migrations";
 import { readRecord } from "../src/db/records";
+import { wrapSerializedDbClient } from "../src/db/serialize";
 import { seedDefaults } from "../src/db/seed";
 import { createClock } from "../src/sync/clock";
 import { initDeviceId } from "../src/sync/device";
@@ -249,6 +250,65 @@ describe("sqlite migrations, deviceId, seed, and mutate outbox", () => {
         "SELECT id FROM wallets WHERE name = 'ShouldRollback'",
       );
       expect(rolledBack).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("serializes concurrent write transactions & runAsync in FIFO order and configures busy_timeout on each txn", async () => {
+    const db = createInMemoryDb();
+    try {
+      await migrate(db);
+      const serialized = wrapSerializedDbClient(db);
+      let activeWriters = 0;
+      let maxActiveWriters = 0;
+      const order: string[] = [];
+      let seenTimeout: number | undefined;
+
+      await Promise.all([
+        serialized.withExclusiveTransactionAsync(async (txn) => {
+          activeWriters += 1;
+          maxActiveWriters = Math.max(maxActiveWriters, activeWriters);
+          const timeoutRow = await txn.getFirstAsync<{ timeout: number }>("PRAGMA busy_timeout");
+          seenTimeout = timeoutRow?.timeout;
+          await new Promise((r) => setTimeout(r, 15));
+          order.push("tx1");
+          activeWriters -= 1;
+        }),
+        serialized
+          .runAsync(
+            `INSERT INTO sync_state (key, value) VALUES ('fifo_test', '1')
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          )
+          .then(() => {
+            order.push("run2");
+          }),
+        serialized.withExclusiveTransactionAsync(async () => {
+          activeWriters += 1;
+          maxActiveWriters = Math.max(maxActiveWriters, activeWriters);
+          await new Promise((r) => setTimeout(r, 5));
+          order.push("tx3");
+          activeWriters -= 1;
+        }),
+        serialized
+          .execAsync(
+            `INSERT INTO sync_state (key, value) VALUES ('fifo_test_2', '2')
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          )
+          .then(() => {
+            order.push("exec4");
+          }),
+        serialized.withExclusiveTransactionAsync(async () => {
+          activeWriters += 1;
+          maxActiveWriters = Math.max(maxActiveWriters, activeWriters);
+          order.push("tx5");
+          activeWriters -= 1;
+        }),
+      ]);
+
+      expect(maxActiveWriters).toBe(1);
+      expect(order).toEqual(["tx1", "run2", "tx3", "exec4", "tx5"]);
+      expect(seenTimeout).toBe(5000);
     } finally {
       db.close();
     }

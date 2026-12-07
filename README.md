@@ -42,6 +42,7 @@ Mọi thao tác ghi đều chạy cục bộ vào SQLite trước (phản hồi 
 4. **Lệch múi giờ quanh nửa đêm trong báo cáo tháng:** Không suy diễn tháng từ `occurred_at` UTC lúc query; lưu bất biến `occurred_local_date` (`YYYY-MM-DD`) theo giờ địa phương lúc tạo giao dịch.
 5. **Strict Refresh Token Rotation vs đứt mạng / OS kill (`ADR-0012`):** Khi `/auth/refresh` bị coi là reuse, app giữ nguyên toàn bộ SQLite + `outbox`, chuyển sang trạng thái `Cần đăng nhập`, và cho đồng bộ tiếp ngay khi đăng nhập lại đúng tài khoản.
 6. **Bẫy sentinel năm `9999` từ fuzzer (`FUZZ_SEED=201293`, `185403`):** Sentinel trong `deleted_at` có nguy cơ lọt ra outbox/server nếu rò rỉ biên giới -> chuyển sang read-time deduplication sạch sẽ (`ADR-0013`), khóa hai seed `201293` & `185403` thành hồi quy bắt buộc.
+7. **`database is locked` hai kết nối của `expo-sqlite` trên Android thật:** `withExclusiveTransactionAsync` của `expo-sqlite` mở một kết nối SQLite thứ hai (`useNewConnection: true`, mặc định `busy_timeout = 0`) nên các truy vấn `useDbQuery` ở kết nối chính gây `SQLITE_BUSY` khi chưa bật WAL. Đã giải quyết bằng `PRAGMA journal_mode = WAL`, đặt `PRAGMA busy_timeout = 5000` trên từng kết nối transaction, và hàng đợi ghi FIFO ([`serialize.ts`](apps/mobile/src/db/serialize.ts)).
 
 ---
 

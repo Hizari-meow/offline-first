@@ -52,6 +52,7 @@ print(" | ".join(vals[:40]))
   APP_LOG=$(grep -iE 'ReactNative|Expo|SQLite|SecureStore|expensetracker|AndroidRuntime|FATAL|chromium|libc' .maestro-debug/logcat.txt | tail -n 12 | tr '\n' ' ' | cut -c1-900 || true)
   FOCUS_WIN=$("$ADB" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tr '\n' ' ' | cut -c1-400 || true)
   echo "::error::MAESTRO_HEAD(rc=$RC) :: $(head -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
+  echo "::error::MAESTRO_TAIL(rc=$RC) :: $(grep -E 'COMPLETED|FAILED|WARNED|Assertion' .maestro-debug/maestro.log | tail -n 12 | tr '\n' ' ' | cut -c1-900)"
   echo "::error::UI_DUMP :: ${FOCUS_WIN} :: ${UI_SUMMARY:0:700}"
   echo "::error::APP_LOG :: ${APP_LOG}"
   exit "$RC"

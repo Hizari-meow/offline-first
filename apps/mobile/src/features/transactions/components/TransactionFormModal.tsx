@@ -365,7 +365,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 18, fontWeight: "700" },
   closeBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  body: { padding: spacing.lg, gap: spacing.md, paddingBottom: 32 },
+  body: { padding: spacing.lg, gap: spacing.md, paddingBottom: 72 },
   section: { gap: spacing.xs },
   sectionLabel: { fontSize: 13, fontWeight: "600" },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },

@@ -28,6 +28,7 @@ appId: com.hizarimeow.expensetracker
     element:
       id: "btn-save-tx"
     direction: DOWN
+    visibilityPercentage: 50
 - tapOn:
     id: "btn-save-tx"
 - extendedWaitUntil:

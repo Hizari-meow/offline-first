@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Post,
@@ -81,5 +82,13 @@ export class MeController {
   @UseGuards(JwtAuthGuard)
   async me(@CurrentUser() user: AuthUser) {
     return this.auth.getMe(user.userId);
+  }
+
+  @Delete("me")
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  async deleteMe(@CurrentUser() user: AuthUser) {
+    await this.auth.deleteAccount(user.userId);
+    return { deleted: true };
   }
 }

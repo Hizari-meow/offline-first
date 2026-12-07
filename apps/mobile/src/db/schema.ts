@@ -88,3 +88,8 @@ CREATE TABLE IF NOT EXISTS sync_state (
   value TEXT NOT NULL
 );
 `;
+
+export const SCHEMA_V2 = /* sql */ `
+DROP INDEX IF EXISTS budgets_unique_live;
+CREATE INDEX IF NOT EXISTS budget_cat_period ON budgets(category_id, period) WHERE deleted_at IS NULL;
+`;

@@ -35,6 +35,7 @@ export interface AuthSession {
   refreshSingleFlight(failedAccessToken?: string | null): Promise<string>;
   clearTokens(): Promise<void>;
   logout(): Promise<void>;
+  deleteAccount(): Promise<void>;
 }
 
 export class SessionExpiredError extends Error {
@@ -196,6 +197,29 @@ export function createAuthSession(deps: {
         } catch {
           // Best-effort server revocation; always clear local tokens afterward
         }
+      }
+      await clearTokens();
+    },
+
+    async deleteAccount(): Promise<void> {
+      let token = await this.getAccessToken();
+      if (!token) {
+        token = await this.refreshSingleFlight(null);
+      }
+
+      const sendDelete = (bearer: string) =>
+        fetchFn(`${deps.baseUrl}/me`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${bearer}` },
+        });
+
+      let res = await sendDelete(token);
+      if (res.status === 401) {
+        const refreshed = await this.refreshSingleFlight(token);
+        res = await sendDelete(refreshed);
+      }
+      if (!res.ok) {
+        throw new Error(`Không thể xóa tài khoản (HTTP ${res.status})`);
       }
       await clearTokens();
     },

@@ -14,16 +14,24 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   getMonthlyOverview,
+  getOutboxSummary,
+  listBudgetProgress,
   listCategories,
   listWalletBalances,
   summarizeBalancesByCurrency,
   type WalletBalance,
 } from "../../src/db/queries";
-import { formatMoney, parseMoneyInput } from "../../src/domain";
+import {
+  formatBudgetRemainingLabel,
+  formatMoney,
+  parseMoneyInput,
+  summarizeBudgetAlerts,
+} from "../../src/domain";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
 import { TransactionFormModal } from "../../src/features/transactions/components/TransactionFormModal";
 import { saveWallet, setWalletArchived } from "../../src/features/wallets/actions";
 import { useUiStore } from "../../src/store/ui-store";
+import { describeSyncStatus } from "../../src/sync/status-label";
 import {
   Card,
   EmptyState,
@@ -38,6 +46,8 @@ export default function OverviewScreen() {
   const t = useTheme();
   const selectedPeriod = useUiStore((s) => s.selectedPeriod);
   const setSelectedPeriod = useUiStore((s) => s.setSelectedPeriod);
+  const syncStatus = useUiStore((s) => s.syncStatus);
+  const syncUserEmail = useUiStore((s) => s.syncUserEmail);
 
   const [showArchived, setShowArchived] = useState(false);
   const [txModalVisible, setTxModalVisible] = useState(false);
@@ -61,6 +71,24 @@ export default function OverviewScreen() {
     [selectedPeriod],
     ["transaction"],
   );
+  const budgetsQuery = useDbQuery(
+    (db) => listBudgetProgress(db, selectedPeriod),
+    [],
+    [selectedPeriod],
+    ["budget", "transaction", "category"],
+  );
+  const outboxQuery = useDbQuery(
+    (db) => getOutboxSummary(db),
+    { pending: 0, sending: 0, failed: 0 },
+    [],
+    ["wallet", "category", "transaction", "budget"],
+  );
+  const budgetAlerts = summarizeBudgetAlerts(budgetsQuery.data);
+  const syncBadgeLabel = describeSyncStatus({
+    syncUserEmail,
+    syncStatus,
+    ...outboxQuery.data,
+  });
 
   const visibleWallets = walletsQuery.data.filter(
     (w) => showArchived || !w.archived || w.balance_minor !== 0,
@@ -106,7 +134,15 @@ export default function OverviewScreen() {
       }
     >
       <Card>
-        <Text style={[styles.cardLabel, { color: t.textSecondary }]}>Tổng tài sản hiện có</Text>
+        <View style={styles.summaryRow}>
+          <Text style={[styles.cardLabel, { color: t.textSecondary }]}>Tổng tài sản hiện có</Text>
+          <Text
+            testID="badge-overview-sync-status"
+            style={[styles.smallLabel, { color: t.accent }]}
+          >
+            {syncBadgeLabel}
+          </Text>
+        </View>
         {totals.length === 0 ? (
           <Text style={[styles.bigAmount, { color: t.textPrimary }]}>0 ₫</Text>
         ) : (
@@ -145,6 +181,26 @@ export default function OverviewScreen() {
           </View>
         </View>
       </Card>
+
+      {budgetAlerts.overItems.length > 0 || budgetAlerts.warningItems.length > 0 ? (
+        <Card>
+          <Text testID="card-budget-alerts" style={[styles.cardLabel, { color: t.warning }]}>
+            Cảnh báo ngân sách tháng {selectedPeriod}
+          </Text>
+          {budgetAlerts.overItems.map((b) => (
+            <Text key={b.id} style={{ color: t.expense, fontSize: 13, fontWeight: "600" }}>
+              • Vượt hạn mức {b.category_name}:{" "}
+              {formatBudgetRemainingLabel(b.remaining_minor, "VND")} ({b.percent_used}%)
+            </Text>
+          ))}
+          {budgetAlerts.warningItems.map((b) => (
+            <Text key={b.id} style={{ color: t.warning, fontSize: 13, fontWeight: "600" }}>
+              • Sắp vượt {b.category_name}: {formatBudgetRemainingLabel(b.remaining_minor, "VND")} (
+              {b.percent_used}%)
+            </Text>
+          ))}
+        </Card>
+      ) : null}
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>Danh sách ví</Text>

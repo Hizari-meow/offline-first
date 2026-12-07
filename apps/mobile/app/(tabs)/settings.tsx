@@ -16,9 +16,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { getOutboxSummary, listCategories, type CategoryItem } from "../../src/db/queries";
 import type { CategoryType } from "../../src/domain";
 import { deleteCategory, saveCategory } from "../../src/features/categories/actions";
+import {
+  exportTransactionsCsv,
+  shareTransactionsCsv,
+  type CsvExportResult,
+} from "../../src/features/export/csv";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
+import { getAppLock, useAppLock } from "../../src/security/runtime-lock";
 import { useUiStore } from "../../src/store/ui-store";
 import {
+  deleteAccountAndClearLocal,
   discardFailedSyncOp,
   getRuntime,
   getUnsyncedCountForLogout,
@@ -30,10 +37,16 @@ import {
   triggerFullResync,
   triggerSyncNow,
 } from "../../src/sync/runtime";
+import { describeSyncStatus } from "../../src/sync/status-label";
 import { Card, FormField, PrimaryButton, ScreenContainer } from "../../src/ui/components";
 import { radius, spacing, useTheme } from "../../src/ui/theme";
 
 const CATEGORY_COLORS = ["#E11D48", "#F97316", "#D97706", "#059669", "#0284C7", "#0D9488"];
+const LOCK_TIMEOUT_OPTIONS = [
+  { label: "Ngay lập tức", ms: 0 },
+  { label: "30 giây", ms: 30_000 },
+  { label: "5 phút", ms: 300_000 },
+] as const;
 
 export default function SettingsScreen() {
   const t = useTheme();
@@ -48,7 +61,18 @@ export default function SettingsScreen() {
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
+  const [csvResult, setCsvResult] = useState<CsvExportResult | null>(null);
+  const [csvModalVisible, setCsvModalVisible] = useState(false);
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [lockModalVisible, setLockModalVisible] = useState(false);
+  const [lockPinInput, setLockPinInput] = useState("");
+  const [lockTimeoutInput, setLockTimeoutInput] = useState(30_000);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const lockState = useAppLock();
   const syncStatus = useUiStore((s) => s.syncStatus);
   const syncUserEmail = useUiStore((s) => s.syncUserEmail);
   const pendingAuthChoiceUserId = useUiStore((s) => s.pendingAuthChoiceUserId);
@@ -75,6 +99,47 @@ export default function SettingsScreen() {
 
   const rootCategories = categoriesQuery.data.filter((c) => c.parent_id === null);
   const deviceId = getRuntime().deviceId;
+  const syncStatusLabel = describeSyncStatus({
+    syncUserEmail,
+    syncStatus,
+    ...outboxQuery.data,
+  });
+
+  const handleExportCsv = async () => {
+    setCsvBusy(true);
+    try {
+      const result = await exportTransactionsCsv(getRuntime().db);
+      setCsvResult(result);
+      setCsvModalVisible(true);
+    } finally {
+      setCsvBusy(false);
+    }
+  };
+
+  const handleEnableLock = async () => {
+    setLockError(null);
+    try {
+      await getAppLock().enable(lockPinInput.trim(), lockTimeoutInput);
+      setLockPinInput("");
+      setLockModalVisible(false);
+      Keyboard.dismiss();
+    } catch (err) {
+      setLockError((err as Error).message);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteAccountAndClearLocal();
+      setDeleteModalVisible(false);
+    } catch (err) {
+      setDeleteError((err as Error).message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const openModal = (cat: CategoryItem | null, defaultParentId: string | null = null) => {
     setEditing(cat);
@@ -177,7 +242,7 @@ export default function SettingsScreen() {
         </Text>
         <Text testID="text-sync-status" style={[styles.meta, { color: t.textSecondary }]}>
           Tài khoản: {syncUserEmail ?? "Local-only (chưa đăng nhập)"} · Trạng thái:{" "}
-          {syncStatus === "auth_required" ? "cần đăng nhập" : syncStatus}
+          {syncStatusLabel}
         </Text>
         <Text style={[styles.meta, { color: t.textSecondary }]}>
           Device ID (SecureStore): {deviceId}
@@ -220,6 +285,7 @@ export default function SettingsScreen() {
               onPress={() => void triggerSyncNow()}
             />
             <PrimaryButton
+              testID="btn-full-resync"
               label="Đồng bộ lại toàn bộ"
               variant="secondary"
               onPress={() => void triggerFullResync()}
@@ -299,6 +365,107 @@ export default function SettingsScreen() {
               </View>
             </View>
           ))}
+        </Card>
+      ) : null}
+
+      <Card>
+        <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>Xuất dữ liệu CSV</Text>
+        <Text style={[styles.meta, { color: t.textSecondary }]}>
+          Định dạng UTF-8 BOM hỗ trợ Excel, số tiền major unit và tự bảo vệ CSV formula injection.
+        </Text>
+        <PrimaryButton
+          testID="btn-export-csv"
+          label={csvBusy ? "Đang tạo CSV..." : "Xuất giao dịch CSV"}
+          icon="download-outline"
+          disabled={csvBusy}
+          onPress={() => void handleExportCsv()}
+        />
+      </Card>
+
+      <Card>
+        <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
+          Khóa ứng dụng (PIN / Sinh trắc học)
+        </Text>
+        <Text style={[styles.meta, { color: t.textSecondary }]}>
+          Trạng thái: {lockState.enabled ? "Đang bật" : "Đang tắt"}
+          {lockState.enabled
+            ? ` · Tự khóa sau ${LOCK_TIMEOUT_OPTIONS.find((o) => o.ms === lockState.timeoutMs)?.label ?? `${lockState.timeoutMs}ms`}`
+            : ""}
+        </Text>
+        {lockState.enabled ? (
+          <View style={styles.authBox}>
+            <View style={styles.chipRow}>
+              {LOCK_TIMEOUT_OPTIONS.map((opt) => {
+                const active = lockState.timeoutMs === opt.ms;
+                return (
+                  <Pressable
+                    key={opt.ms}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Tự khóa sau ${opt.label}`}
+                    onPress={() => void getAppLock().setTimeoutMs(opt.ms)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? t.accent : t.surfaceMuted,
+                        borderColor: active ? t.accent : t.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: active ? "#FFFFFF" : t.textPrimary, fontSize: 12 }}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.chipRow}>
+              <PrimaryButton
+                testID="btn-lock-app-now"
+                label="Khóa ngay"
+                variant="secondary"
+                icon="lock-closed-outline"
+                onPress={() => getAppLock().lockNow()}
+              />
+              <PrimaryButton
+                testID="btn-disable-app-lock"
+                label="Tắt khóa"
+                variant="danger"
+                onPress={() => void getAppLock().disable()}
+              />
+            </View>
+          </View>
+        ) : (
+          <PrimaryButton
+            testID="btn-setup-app-lock"
+            label="Thiết lập PIN & Sinh trắc học"
+            icon="shield-checkmark-outline"
+            variant="secondary"
+            onPress={() => {
+              setLockPinInput("");
+              setLockTimeoutInput(30_000);
+              setLockError(null);
+              setLockModalVisible(true);
+            }}
+          />
+        )}
+      </Card>
+
+      {syncUserEmail ? (
+        <Card>
+          <Text style={[styles.sectionTitle, { color: t.expense }]}>Xóa tài khoản vĩnh viễn</Text>
+          <Text style={[styles.meta, { color: t.textSecondary }]}>
+            Xóa toàn bộ dữ liệu trên server và thiết bị này. Không thể hoàn tác.
+          </Text>
+          <PrimaryButton
+            testID="btn-open-delete-account"
+            label="Xóa tài khoản"
+            variant="danger"
+            icon="trash-outline"
+            onPress={() => {
+              setDeleteError(null);
+              setDeleteModalVisible(true);
+            }}
+          />
         </Card>
       ) : null}
 
@@ -503,6 +670,165 @@ export default function SettingsScreen() {
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+
+      <Modal
+        visible={csvModalVisible}
+        animationType="slide"
+        onRequestClose={() => setCsvModalVisible(false)}
+      >
+        <SafeAreaView style={[styles.modalSafe, { backgroundColor: t.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: t.border }]}>
+            <Text style={[styles.modalTitle, { color: t.textPrimary }]}>Xem trước CSV</Text>
+            <Pressable
+              testID="btn-close-csv-modal"
+              accessibilityRole="button"
+              accessibilityLabel="Đóng CSV"
+              onPress={() => setCsvModalVisible(false)}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="close" size={24} color={t.textPrimary} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalBody}>
+            <Text style={[styles.meta, { color: t.textSecondary }]}>
+              Tệp: {csvResult?.filename} · Số dòng: {csvResult?.rowCount ?? 0}
+            </Text>
+            <View
+              style={[styles.csvPreviewBox, { backgroundColor: t.surface, borderColor: t.border }]}
+            >
+              {(csvResult?.csv.split("\r\n") ?? []).map((line, idx) => (
+                <Text
+                  key={`${idx}-${line.slice(0, 12)}`}
+                  testID={idx === 0 ? "text-csv-preview" : undefined}
+                  style={[styles.csvPreviewText, { color: t.textPrimary }]}
+                >
+                  {line}
+                </Text>
+              ))}
+            </View>
+            {csvResult ? (
+              <PrimaryButton
+                testID="btn-share-csv"
+                label="Chia sẻ CSV"
+                icon="share-outline"
+                onPress={() => void shareTransactionsCsv(csvResult)}
+              />
+            ) : null}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      <Modal
+        visible={lockModalVisible}
+        animationType="slide"
+        onRequestClose={() => setLockModalVisible(false)}
+      >
+        <SafeAreaView style={[styles.modalSafe, { backgroundColor: t.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: t.border }]}>
+            <Text style={[styles.modalTitle, { color: t.textPrimary }]}>Thiết lập mã PIN</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng thiết lập PIN"
+              onPress={() => setLockModalVisible(false)}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="close" size={24} color={t.textPrimary} />
+            </Pressable>
+          </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.modalSafe}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <FormField
+                testID="input-setup-lock-pin"
+                label="Mã PIN (4-8 chữ số)"
+                value={lockPinInput}
+                onChangeText={setLockPinInput}
+                placeholder="1234"
+                secureTextEntry
+                keyboardType="number-pad"
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+                error={lockError}
+              />
+              <Text style={[styles.label, { color: t.textSecondary }]}>Tự khóa khi ra nền</Text>
+              <View style={styles.chipRow}>
+                {LOCK_TIMEOUT_OPTIONS.map((opt) => {
+                  const active = lockTimeoutInput === opt.ms;
+                  return (
+                    <Pressable
+                      key={opt.ms}
+                      accessibilityRole="button"
+                      onPress={() => setLockTimeoutInput(opt.ms)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? t.accent : t.surfaceMuted,
+                          borderColor: active ? t.accent : t.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? "#FFFFFF" : t.textPrimary }}>{opt.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <PrimaryButton
+                testID="btn-confirm-enable-lock"
+                label="Bật khóa ứng dụng"
+                icon="lock-closed-outline"
+                onPress={() => void handleEnableLock()}
+              />
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
+
+      <Modal
+        visible={deleteModalVisible}
+        animationType="slide"
+        onRequestClose={() => setDeleteModalVisible(false)}
+      >
+        <SafeAreaView style={[styles.modalSafe, { backgroundColor: t.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: t.border }]}>
+            <Text style={[styles.modalTitle, { color: t.expense }]}>Xác nhận xóa tài khoản</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng xác nhận xóa"
+              onPress={() => setDeleteModalVisible(false)}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="close" size={24} color={t.textPrimary} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalBody}>
+            <Text style={{ color: t.textPrimary, fontSize: 15 }}>
+              Tài khoản {syncUserEmail} và toàn bộ ví, danh mục, giao dịch, ngân sách trên máy chủ
+              cùng thiết bị này sẽ bị xóa vĩnh viễn.
+            </Text>
+            {deleteError ? (
+              <Text style={{ color: t.expense, fontWeight: "600" }}>{deleteError}</Text>
+            ) : null}
+            <PrimaryButton
+              testID="btn-confirm-delete-account"
+              label={deleteBusy ? "Đang xóa..." : "Xác nhận xóa vĩnh viễn"}
+              variant="danger"
+              disabled={deleteBusy}
+              onPress={() => void handleConfirmDeleteAccount()}
+            />
+            <PrimaryButton
+              label="Hủy"
+              variant="secondary"
+              disabled={deleteBusy}
+              onPress={() => setDeleteModalVisible(false)}
+            />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -552,4 +878,10 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   failedInfo: { gap: 2 },
+  csvPreviewBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  csvPreviewText: { fontSize: 12, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" },
 });

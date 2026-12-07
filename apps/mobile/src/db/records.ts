@@ -95,28 +95,3 @@ export async function writeRecord(
     ...values,
   );
 }
-
-export const TEMP_BUDGET_CONFLICT_TOMBSTONE = "9999-12-31T23:59:59.999Z";
-
-export async function restoreSuppressedBudgetIfFree(
-  txn: DbExecutor,
-  categoryId: string,
-  period: string,
-): Promise<void> {
-  const existingLive = await txn.getFirstAsync<{ id: string }>(
-    `SELECT id FROM budgets WHERE deleted_at IS NULL AND category_id = ? AND period = ? LIMIT 1`,
-    categoryId,
-    period,
-  );
-  if (existingLive) return;
-
-  const suppressed = await txn.getFirstAsync<{ id: string }>(
-    `SELECT id FROM budgets WHERE deleted_at = ? AND category_id = ? AND period = ? ORDER BY id ASC LIMIT 1`,
-    TEMP_BUDGET_CONFLICT_TOMBSTONE,
-    categoryId,
-    period,
-  );
-  if (suppressed) {
-    await txn.runAsync(`UPDATE budgets SET deleted_at = NULL WHERE id = ?`, suppressed.id);
-  }
-}

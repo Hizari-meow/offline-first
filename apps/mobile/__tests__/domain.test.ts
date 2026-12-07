@@ -1,13 +1,16 @@
 import {
+  MAX_MONEY_MINOR,
   assertAmountMinor,
   computeBudgetStatus,
   computePercentChange,
+  formatBudgetRemainingLabel,
   formatMoney,
   monthBounds,
   parseMoneyInput,
   SEED_HLC,
   seedEntityId,
   shiftPeriod,
+  summarizeBudgetAlerts,
   toLocalDate,
   trailingDaysRange,
   uuidv5,
@@ -19,11 +22,13 @@ import {
 } from "../src/domain";
 
 describe("domain/money", () => {
-  it("validates positive safe integer minor amounts", () => {
+  it("validates positive safe integer minor amounts within MAX_MONEY_MINOR", () => {
     expect(assertAmountMinor(50000)).toBe(50000);
+    expect(assertAmountMinor(MAX_MONEY_MINOR)).toBe(MAX_MONEY_MINOR);
     expect(() => assertAmountMinor(0)).toThrow();
     expect(() => assertAmountMinor(-100)).toThrow();
     expect(() => assertAmountMinor(12.5)).toThrow();
+    expect(() => assertAmountMinor(MAX_MONEY_MINOR + 1)).toThrow();
     expect(() => assertAmountMinor(Number.MAX_SAFE_INTEGER + 1)).toThrow();
   });
 
@@ -273,20 +278,62 @@ describe("domain/transaction-rules", () => {
   });
 });
 
-describe("domain/budget-rules", () => {
-  it("computes ok, warning (>=80%), and over (>=100%) statuses accurately", () => {
+describe("domain/budget-rules (ADR-0014)", () => {
+  it("evaluates ok/warning/over strictly via integer multiplication across all exact boundary cases", () => {
+    // 1) Dưới 80% đúng 1 đồng: spent*5 = 3_999_995 < limit*4 = 4_000_000 -> vẫn ok dù percentUsed làm tròn 80
     expect(computeBudgetStatus(799_999, 1_000_000)).toEqual({
       percentUsed: 80,
       remainingMinor: 200_001,
       status: "ok",
     });
-    expect(computeBudgetStatus(800_000, 1_000_000).status).toBe("warning");
-    expect(computeBudgetStatus(1_000_000, 1_000_000).status).toBe("over");
-    expect(computeBudgetStatus(1_250_000, 1_000_000)).toEqual({
-      percentUsed: 125,
-      remainingMinor: -250_000,
+
+    // 2) Đúng bằng 80% (spent*5 == limit*4): warning
+    expect(computeBudgetStatus(800_000, 1_000_000)).toEqual({
+      percentUsed: 80,
+      remainingMinor: 200_000,
+      status: "warning",
+    });
+
+    // 3) Dưới giới hạn 1 đồng (limit - 1): warning
+    expect(computeBudgetStatus(999_999, 1_000_000)).toEqual({
+      percentUsed: 100,
+      remainingMinor: 1,
+      status: "warning",
+    });
+
+    // 4) Ca làm tròn 99.96% (hiện 100% nhưng vẫn là warning, không phải over)
+    expect(computeBudgetStatus(9_996, 10_000)).toEqual({
+      percentUsed: 100,
+      remainingMinor: 4,
+      status: "warning",
+    });
+
+    // 5) Đúng bằng giới hạn (spent === limit): vẫn warning, remaining = 0 -> nhãn UI "Đã dùng hết"
+    const exactLimit = computeBudgetStatus(1_000_000, 1_000_000);
+    expect(exactLimit).toEqual({
+      percentUsed: 100,
+      remainingMinor: 0,
+      status: "warning",
+    });
+    expect(formatBudgetRemainingLabel(exactLimit.remainingMinor, "VND")).toBe("Đã dùng hết");
+    expect(formatBudgetRemainingLabel(4, "VND")).toBe("Còn 4 ₫");
+
+    // 6) Vượt giới hạn 1 đồng (spent = limit + 1): over -> nhãn UI "Vượt 1 ₫"
+    const overByOne = computeBudgetStatus(1_000_001, 1_000_000);
+    expect(overByOne).toEqual({
+      percentUsed: 100,
+      remainingMinor: -1,
       status: "over",
     });
+    expect(formatBudgetRemainingLabel(overByOne.remainingMinor, "VND")).toBe("Vượt 1 ₫");
+
+    const summary = summarizeBudgetAlerts([
+      { status: "ok" },
+      { status: "warning" },
+      { status: "over" },
+    ]);
+    expect(summary.overItems).toHaveLength(1);
+    expect(summary.warningItems).toHaveLength(1);
   });
 
   it("handles zero previous period safely in computePercentChange and validates budget inputs", () => {

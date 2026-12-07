@@ -7,6 +7,7 @@ import { createAuthSession } from "../src/auth/session";
 import {
   applyDiscardChoice,
   applyMergeChoice,
+  clearLocalUserData,
   ensureUnpushedRecordsInOutbox,
   evaluateLoginDataPolicy,
 } from "../src/auth/onboarding-policy";
@@ -308,6 +309,88 @@ describe("Mobile Auth single-flight, sqliteStore failed ops, and ADR-0006/0010 A
         "SELECT COUNT(*) AS n FROM outbox WHERE status = 'pending'",
       );
       expect(remainingOutbox?.n).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("deleteAccount clears tokens on 200 DELETE /me and clearLocalUserData wipes user data & outbox", async () => {
+    const db = createInMemoryDb();
+    try {
+      await migrate(db);
+      let ms = BASE_MS;
+      const clock = createClock("01950000-0000-7000-8000-000000000099", () => (ms += 1000));
+      await seedDefaults(db);
+      await saveTransaction(
+        {
+          wallet_id: seedEntityId("default:wallet:cash"),
+          to_wallet_id: null,
+          category_id: seedEntityId("default:category:food:coffee"),
+          type: "expense",
+          amount_minor: 25_000,
+          occurred_at: "2026-12-06T03:00:00.000Z",
+          occurred_local_date: "2026-12-06",
+          note: "Chờ xóa",
+        },
+        { db, clock },
+      );
+
+      const secureStore = createMemorySecureStore({
+        expense_tracker_access_token: "at-valid",
+        expense_tracker_refresh_token: "rt-valid",
+        expense_tracker_user_id: "u-del-1",
+        expense_tracker_user_email: "del@example.com",
+      });
+      const fetchMock = jest.fn(
+        async () => new Response(JSON.stringify({ deleted: true }), { status: 200 }),
+      );
+      const session = createAuthSession({
+        baseUrl: "http://api.local",
+        secureStore,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      });
+
+      await session.deleteAccount();
+      expect(fetchMock).toHaveBeenCalledWith("http://api.local/me", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer at-valid" },
+      });
+      expect(await session.getAccessToken()).toBeNull();
+      expect(await secureStore.getItemAsync("expense_tracker_refresh_token")).toBeNull();
+
+      expect(
+        (
+          await db.getFirstAsync<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM outbox WHERE entity = 'transaction'",
+          )
+        )?.n,
+      ).toBe(1);
+
+      await clearLocalUserData(db, true);
+      expect(
+        (
+          await db.getFirstAsync<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM transactions WHERE deleted_at IS NULL",
+          )
+        )?.n,
+      ).toBe(0);
+      expect(
+        (
+          await db.getFirstAsync<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM outbox WHERE entity = 'transaction'",
+          )
+        )?.n,
+      ).toBe(0);
+      expect(
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM sync_state WHERE key = 'has_user_mutations'",
+        ),
+      ).toBeNull();
+
+      await clearLocalUserData(db, false);
+      expect((await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM outbox"))?.n).toBe(
+        0,
+      );
     } finally {
       db.close();
     }

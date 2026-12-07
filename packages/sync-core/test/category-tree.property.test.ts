@@ -57,6 +57,19 @@ describe("ADR-0003 §3 resolveEffectiveCategoryParents", () => {
     expect(resolved.get("0195-orphan")).toBeNull();
   });
 
+  it("preserves valid same-type link u(income)->p(income) when p points to cross-type root r(expense) (ADR-0003 §3 type-first)", () => {
+    const cats: CategoryHierarchyNode[] = [
+      { id: "0195-r", parent_id: null, type: "expense", deleted_at: null },
+      { id: "0195-p", parent_id: "0195-r", type: "income", deleted_at: null },
+      { id: "0195-u", parent_id: "0195-p", type: "income", deleted_at: null },
+    ];
+
+    const resolved = resolveEffectiveCategoryParents(cats);
+    expect(resolved.get("0195-r")).toBeNull();
+    expect(resolved.get("0195-p")).toBeNull();
+    expect(resolved.get("0195-u")).toBe("0195-p");
+  });
+
   it("is permutation-deterministic across any input order of categories (ADR-0003 Test 1)", () => {
     fc.assert(
       fc.property(

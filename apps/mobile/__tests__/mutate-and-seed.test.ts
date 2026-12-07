@@ -10,16 +10,16 @@ import { createInMemoryDb, createMemorySecureStore } from "./helpers/in-memory-s
 const UUID_V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 describe("sqlite migrations, deviceId, seed, and mutate outbox", () => {
-  it("runs versioned migration idempotently up to PRAGMA user_version = 1", async () => {
+  it("runs versioned migration idempotently up to PRAGMA user_version = 2", async () => {
     const db = createInMemoryDb();
     try {
       await migrate(db);
       const v1 = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
-      expect(v1?.user_version).toBe(1);
+      expect(v1?.user_version).toBe(2);
 
       await migrate(db);
       const v2 = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
-      expect(v2?.user_version).toBe(1);
+      expect(v2?.user_version).toBe(2);
     } finally {
       db.close();
     }

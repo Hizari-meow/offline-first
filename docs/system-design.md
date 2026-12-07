@@ -1914,8 +1914,8 @@ SELECT
   b.limit_minor - COALESCE(SUM(t.amount_minor), 0) AS remaining_minor,
   ROUND(100.0 * COALESCE(SUM(t.amount_minor), 0) / b.limit_minor, 1) AS percent_used,
   CASE
-    WHEN COALESCE(SUM(t.amount_minor), 0) >= b.limit_minor        THEN 'over'
-    WHEN COALESCE(SUM(t.amount_minor), 0) >= 0.8 * b.limit_minor  THEN 'warning'
+    WHEN COALESCE(SUM(t.amount_minor), 0) > b.limit_minor            THEN 'over'
+    WHEN COALESCE(SUM(t.amount_minor), 0) * 5 >= b.limit_minor * 4   THEN 'warning'
     ELSE 'ok'
   END AS status
 FROM budgets b

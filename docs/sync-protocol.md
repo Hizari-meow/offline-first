@@ -59,10 +59,10 @@ sequenceDiagram
 
 Fuzzer chạy trên 3 thiết bị SQLite với lỗi mạng sau commit và sai giờ ±18h đã lộ ra 2 edge case của partial unique index `budgets_unique_live ON budgets(category_id, period) WHERE deleted_at IS NULL`:
 
-1. **Bịa `updated_at` cục bộ (`FUZZ_SEED=201293`):** Khi `applyPullBatch` tạm ẩn ngân sách thua cục bộ bằng timestamp `conflictIso` suy từ bản ghi chưa đồng bộ, sau đó bản ghi đó lại thua một ngân sách thứ 3 trên server ở mốc sớm hơn, hàm `pickMaxIso` trên `updated_at` khiến thiết bị giữ mãi `updated_at` lệch server.
+1. **Bịa `updated_at` cục bộ (`FUZZ_SEED=201293`):** Khi `applyPullBatch` tạm ẩn ngân sách thua cục bộ bằng timestamp `conflictIso` suy từ bản ghi chưa đồng bộ, sau đó bản ghi đó lại thua một ngân sách thứ 3 trên server ở mốc sớm hơn, hàm `pickMaxIso` trên `updated_at` khiến thiết bị giữ mãi `updated_at` lệch server (đồng thời lộ lỗ hổng `cursor` nâng quá mốc khi push ack).
 2. **Kẹt bản ghi tạm ẩn (`FUZZ_SEED=185403`):** Một ngân sách hợp lệ trên server bị `applyPullBatch` ẩn tạm cục bộ vì đụng bản ghi offline chưa đẩy, rồi bản ghi offline đó bị xóa mềm trước khi đẩy -> ngân sách trên server không bao giờ được kéo lại và biến mất cục bộ vĩnh viễn.
 
-- **Giải pháp (`records.ts`, `sync-state.ts`, `mutate.ts`):** Dùng sentinel `"9999-12-31T23:59:59.999Z"` chỉ cho `deleted_at` (không đụng `updated_at`; mọi tombstone thật `< "9999-..."` sẽ tự ghi đè trong `pickDeletedAt`), đồng thời bỏ ẩn tự động qua `restoreSuppressedBudgetIfFree` mỗi khi bản ghi chặn bị xóa mềm và bóc sentinel trước khi chạy lại `mergeRecord`. Sau khi sửa, 55/55 seed chaos hội tụ 100%.
+- **Giải pháp sạch (`ADR-0013`, không dùng sentinel năm 9999):** Gỡ bỏ partial unique index `budgets_unique_live` ở cả SQLite (`SCHEMA_V2`) và PostgreSQL (`20261207000000_drop_budgets_unique_live`), giữ nguyên mọi bản ghi đồng bộ thô trong DB, và thực hiện deduplicate tất định lúc đọc qua `resolveEffectiveLiveBudgets` (`packages/sync-core/src/budgets.ts`, chọn bản ghi có `id` nhỏ nhất theo từ điển). Khi xóa ngân sách trên UI, `deleteBudget` xóa mềm toàn bộ bản ghi trùng live của `(category_id, period)`. Hai seed `201293` & `185403` được khóa làm hồi quy cố định trong `sync-chaos-fuzz.test.ts`.
 
 ---
 

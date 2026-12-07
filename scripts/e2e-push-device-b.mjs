@@ -40,6 +40,19 @@ async function pullAll(token) {
 }
 
 async function main() {
+  if (process.argv.includes("--verify-deleted")) {
+    const res = await fetch(`${API_URL}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+    });
+    if (res.status !== 401) {
+      throw new Error(`Expected HTTP 401 after DELETE /me for ${EMAIL}, got ${res.status}`);
+    }
+    console.log(`[e2e-device-b] Verified account ${EMAIL} was deleted (POST /auth/login -> 401).`);
+    return;
+  }
+
   const verifyIdx = process.argv.indexOf("--verify-note");
   const verifyNote = verifyIdx >= 0 ? process.argv[verifyIdx + 1] : null;
 

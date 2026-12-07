@@ -1,7 +1,7 @@
 # ADR-0003: Phân cấp danh mục tối đa 2 cấp, chính sách xóa và chuẩn hóa đọc đa thiết bị
 
-- **Trạng thái:** Mục 1 & Mục 2: **Accepted** · Mục 3: **Proposed** (chưa làm ở Giai đoạn 1; chờ Project Owner duyệt trước Giai đoạn 5)
-- **Ngày:** 2026-12-05 (cập nhật 2026-12-06)
+- **Trạng thái:** Mục 1, Mục 2 & Mục 3: **Accepted** (chốt Mục 3 tại Cổng Giai đoạn 5 kèm thứ tự lọc lệch `type` trước phá chu trình & nén độ sâu)
+- **Ngày:** 2026-12-05 (cập nhật 2026-12-07)
 - **Người quyết định:** Tech Lead / Architect & Project Owner
 
 ## Bối cảnh
@@ -33,7 +33,7 @@ Thực hiện tất cả trong **cùng một transaction** qua `mutate()` / `mut
 
 ---
 
-## Đề xuất cho Giai đoạn 5 (Proposed — chưa triển khai ở Giai đoạn 1)
+## Quyết định bổ sung cho đồng bộ đa thiết bị (Accepted — áp dụng từ Giai đoạn 5)
 
 ### 3. Chuẩn hóa cây danh mục tại thời điểm đọc sau sync đa thiết bị (`resolveEffectiveCategoryParents`)
 
@@ -50,14 +50,14 @@ Khi nhiều thiết bị offline sửa `parent_id` hoặc `type` đồng thời,
 1. Nếu sửa chữa ghi đè chạy sau mỗi trang `pull`, khi `C` đến trước `P` (ở trang sau), bước sửa sẽ thấy `P` chưa tồn tại và cắt nhầm `C.parent_id = null` vĩnh viễn.
 2. Ghi đè `parent_id` trong SQLite mà không tăng `field_clock` sẽ khiến dữ liệu lưu trên thiết bị lệch vĩnh viễn với server (và khi server không sửa dữ liệu client gửi, mỗi lần đẩy/kéo tiếp theo sẽ xung đột ngầm).
 
-#### Đề xuất quyết định
+#### Quyết định đã duyệt
 
 - **Không ghi đè dữ liệu lưu:** Cả client (`applyPull`) lẫn server (`push`) giữ nguyên `parent_id` mà `mergeRecord` tạo ra. Thay vào đó, tầng đọc (`domain` / truy vấn E4 & E6) dùng hàm thuần tất định **`resolveEffectiveCategoryParents(categories)`** để suy ra `effective_parent_id` tại thời điểm đọc trên tập danh mục đang sống (`deleted_at IS NULL`).
-- **Thứ tự áp dụng đơn nghĩa (`Tiền điều kiện → Bước 1: Chu trình → Bước 2: Độ sâu → Bước 3: Lệch type`):**
+- **Thứ tự áp dụng đơn nghĩa (`Tiền điều kiện → Bước 1: Lệch type → Bước 2: Chu trình → Bước 3: Độ sâu`):**
   - _Tiền điều kiện:_ Nếu `parent_id === null` hoặc `parent_id` trỏ tới danh mục không tồn tại trong tập đang sống (`deleted_at === null`), gán `effectiveParent(c) = null`.
-  - _Bước 1 — Phá chu trình (một quy tắc đơn nghĩa):_ Với mỗi chu trình có hướng $K = \{v_1, \dots, v_m\}$ ($m \ge 1$, gồm cả tự tham chiếu $v \to v$), chọn **duy nhất** nút $v_{\min} = \arg\min_{v \in K} v.\text{id}$ (so sánh chuỗi UUID theo thứ tự từ điển, tương ứng nút tạo sớm nhất với UUIDv7) và **cắt cạnh đi ra khỏi $v\_{\min}$ bằng cách đặt `effectiveParent(v_min) = null`**. (Ví dụ: $A \leftrightarrow B$ với $A.\text{id} < B.\text{id}$ → cạnh $A \to B$ bị cắt nên `effectiveParent(A) = null` và `effectiveParent(B) = A`, không có trường hợp mâu thuẫn).
-  - _Bước 2 — Giới hạn độ sâu tối đa 2 cấp:_ Trên rừng không chu trình thu được sau Bước 1, mọi nút $u$ có `effectiveParent(u) = p !== null` mà `effectiveParent(p) !== null` được nâng thẳng về nút gốc cấp 1 $r$ trên đường đi từ $u$ (`effectiveParent(u) = r`).
-  - _Bước 3 — Kiểm tra đồng nhất `type`:_ Với mọi nút $u$ có `p = effectiveParent(u) !== null`, nếu `p.type !== u.type` thì đặt `effectiveParent(u) = null`.
+  - _Bước 1 — Kiểm tra đồng nhất `type` ngay từ đầu:_ Với mọi nút $u$ có $p = \text{parent}(u) \ne \text{null}$, nếu $p.\text{type} \ne u.\text{type}$ thì đặt `effectiveParent(u) = null` **trước** khi phá chu trình hay nén độ sâu. _(Lý do: nếu nén độ sâu trước, chuỗi $u(\text{thu}) \to p(\text{thu}) \to r(\text{chi})$ sẽ nâng $u$ thẳng lên $r$, rồi bước kiểm tra `type` cắt $u \to r$ biến $u$ thành gốc, làm mất oan liên kết hợp lệ $u \to p$.)_
+  - _Bước 2 — Phá chu trình trên đồ thị đồng nhất `type` (một quy tắc đơn nghĩa):_ Với mỗi chu trình có hướng $K = \{v_1, \dots, v_m\}$ ($m \ge 1$, gồm cả tự tham chiếu $v \to v$), chọn **duy nhất** nút $v_{\min} = \arg\min_{v \in K} v.\text{id}$ (so sánh chuỗi UUID theo thứ tự từ điển, tương ứng nút tạo sớm nhất với UUIDv7) và **cắt cạnh đi ra khỏi $v\_{\min}$ bằng cách đặt `effectiveParent(v_min) = null`**. (Ví dụ: $A \leftrightarrow B$ với $A.\text{id} < B.\text{id}$ → cạnh $A \to B$ bị cắt nên `effectiveParent(A) = null` và `effectiveParent(B) = A`, không có trường hợp mâu thuẫn).
+  - _Bước 3 — Giới hạn độ sâu tối đa 2 cấp:_ Trên rừng không chu trình cùng `type` thu được sau Bước 2, mọi nút $u$ có `effectiveParent(u) = p !== null` mà `effectiveParent(p) !== null` được nâng thẳng về nút gốc cấp 1 $r$ trên đường đi từ $u$ (`effectiveParent(u) = r`).
 - **Yêu cầu kiểm thử bắt buộc ở Cổng Giai đoạn 5 (Kịch bản #10):**
   1. **Tất định với mọi hoán vị thứ tự đầu vào** (property-based test bằng `fast-check`: xáo trộn mảng `categories` luôn cho cùng bản đồ `effective_parent_id`).
   2. **Lũy đẳng:** Áp dụng lại hàm lên kết quả đã gán `parent_id = effective_parent_id` cho kết quả giống hệt.

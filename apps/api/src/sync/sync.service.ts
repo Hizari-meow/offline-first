@@ -69,34 +69,6 @@ export class SyncService {
           const local = await this.repo.find(tx, op.entity, userId, parsed.id);
           const merged = mergeRecord(op.entity, local, parsed);
 
-          if (op.entity === "budget" && merged.deleted_at === null) {
-            const conflict = await this.repo.findConflictingLiveBudget(
-              tx,
-              userId,
-              String(merged.category_id),
-              String(merged.period),
-              merged.id,
-            );
-            if (conflict) {
-              // Dùng mốc thời gian tất định từ 2 bản ghi để đa thiết bị hội tụ cùng updated_at/deleted_at (Giai đoạn 5).
-              const conflictIso =
-                merged.updated_at > conflict.updated_at ? merged.updated_at : conflict.updated_at;
-              if (merged.id < conflict.id) {
-                version += 1;
-                await this.repo.upsert(
-                  tx,
-                  "budget",
-                  userId,
-                  { ...conflict, deleted_at: conflictIso, updated_at: conflictIso },
-                  version,
-                );
-              } else {
-                merged.deleted_at = conflictIso;
-                merged.updated_at = conflictIso;
-              }
-            }
-          }
-
           version += 1;
           await this.repo.upsert(tx, op.entity, userId, merged, version);
           result = { opId: op.opId, status: "applied", serverVersion: version };

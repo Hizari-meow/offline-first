@@ -6,13 +6,13 @@ export interface CategoryHierarchyNode {
 }
 
 /**
- * Chuẩn hóa cây danh mục tối đa 2 cấp tại thời điểm đọc (ADR-0003 Mục 3).
+ * Chuẩn hóa cây danh mục tối đa 2 cấp tại thời điểm đọc (ADR-0003 Mục 3 — Accepted).
  *
  * Thứ tự đơn nghĩa:
  * Tiền điều kiện (chỉ xét bản ghi sống, cha phải sống)
- * -> Bước 1: Phá chu trình (cắt nút có `id` nhỏ nhất theo thứ tự từ điển trong mỗi chu trình)
- * -> Bước 2: Nén chuỗi sâu > 2 về gốc cấp 1
- * -> Bước 3: Cắt cạnh nếu cha khác `type` với con.
+ * -> Bước 1: Cắt cạnh nếu cha khác `type` với con (tránh u(thu)->p(thu)->r(chi) làm mất liên kết u->p)
+ * -> Bước 2: Phá chu trình (cắt nút có `id` nhỏ nhất theo thứ tự từ điển trong mỗi chu trình)
+ * -> Bước 3: Nén chuỗi sâu > 2 về gốc cấp 1.
  *
  * Hàm thuần, bất biến theo thứ tự đầu vào và lũy đẳng; không ghi đè `parent_id` trong DB.
  */
@@ -26,17 +26,18 @@ export function resolveEffectiveCategoryParents(
     }
   }
 
-  // Tiền điều kiện: bỏ tham chiếu tới nút không tồn tại hoặc đã xóa mềm.
-  const step1Parent = new Map<string, string | null>();
+  // Tiền điều kiện + Bước 1: bỏ tham chiếu tới nút không sống HOẶC khác `type`.
+  const parentMap = new Map<string, string | null>();
   for (const [id, cat] of byId) {
-    if (cat.parent_id !== null && byId.has(cat.parent_id)) {
-      step1Parent.set(id, cat.parent_id);
+    const parent = cat.parent_id !== null ? byId.get(cat.parent_id) : undefined;
+    if (parent && parent.type === cat.type) {
+      parentMap.set(id, parent.id);
     } else {
-      step1Parent.set(id, null);
+      parentMap.set(id, null);
     }
   }
 
-  // Bước 1: Phá mọi chu trình có hướng bằng 1 quy tắc duy nhất: cắt nút min(id) trong chu trình.
+  // Bước 2: Phá mọi chu trình có hướng bằng 1 quy tắc duy nhất: cắt nút min(id) trong chu trình.
   const visited = new Set<string>();
   for (const startId of byId.keys()) {
     if (visited.has(startId)) continue;
@@ -55,13 +56,13 @@ export function resolveEffectiveCategoryParents(
             minId = cycle[i]!;
           }
         }
-        step1Parent.set(minId, null);
+        parentMap.set(minId, null);
         break;
       }
 
       posInPath.set(curr, path.length);
       path.push(curr);
-      curr = step1Parent.get(curr) ?? null;
+      curr = parentMap.get(curr) ?? null;
     }
 
     for (const nodeId of path) {
@@ -69,38 +70,22 @@ export function resolveEffectiveCategoryParents(
     }
   }
 
-  // Bước 2: Rừng không chu trình -> nén mọi nút sâu >= 3 thẳng về nút gốc cấp 1.
-  const step2Parent = new Map<string, string | null>();
+  // Bước 3: Rừng không chu trình cùng `type` -> nén mọi nút sâu >= 3 thẳng về nút gốc cấp 1.
+  const effectiveParent = new Map<string, string | null>();
   for (const id of byId.keys()) {
-    const immediate = step1Parent.get(id) ?? null;
+    const immediate = parentMap.get(id) ?? null;
     if (immediate === null) {
-      step2Parent.set(id, null);
+      effectiveParent.set(id, null);
       continue;
     }
 
     let root = immediate;
     while (true) {
-      const next = step1Parent.get(root) ?? null;
+      const next = parentMap.get(root) ?? null;
       if (next === null) break;
       root = next;
     }
-    step2Parent.set(id, root);
-  }
-
-  // Bước 3: Kiểm tra đồng nhất `type` với cha cấp 1.
-  const effectiveParent = new Map<string, string | null>();
-  for (const [id, cat] of byId) {
-    const parentId = step2Parent.get(id) ?? null;
-    if (parentId === null) {
-      effectiveParent.set(id, null);
-      continue;
-    }
-    const parent = byId.get(parentId);
-    if (!parent || parent.type !== cat.type) {
-      effectiveParent.set(id, null);
-    } else {
-      effectiveParent.set(id, parentId);
-    }
+    effectiveParent.set(id, root);
   }
 
   return effectiveParent;

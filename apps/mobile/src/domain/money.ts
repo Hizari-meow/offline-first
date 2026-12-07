@@ -1,3 +1,7 @@
+import { MAX_MONEY_MINOR } from "sync-core";
+
+export { MAX_MONEY_MINOR };
+
 const CURRENCY_META: Record<string, { decimals: number; symbol: string; after: boolean }> = {
   VND: { decimals: 0, symbol: "₫", after: true },
   USD: { decimals: 2, symbol: "$", after: false },
@@ -13,6 +17,9 @@ export function assertAmountMinor(
 ): number {
   if (!Number.isSafeInteger(amountMinor)) {
     throw new Error("Số tiền phải là số nguyên an toàn");
+  }
+  if (Math.abs(amountMinor) > MAX_MONEY_MINOR) {
+    throw new Error(`Số tiền vượt quá giới hạn cho phép (${MAX_MONEY_MINOR})`);
   }
   if (!options.allowNegative && amountMinor < 0) {
     throw new Error("Số tiền không được âm");

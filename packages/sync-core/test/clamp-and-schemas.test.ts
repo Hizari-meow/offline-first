@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assertClocksSane } from "../src/clamp";
 import { MAX_DRIFT_MS, formatHlc } from "../src/hlc";
 import {
+  MAX_MONEY_MINOR,
   hlcSchema,
   outboxOpSchema,
   pullQuerySchema,
@@ -231,5 +232,36 @@ describe("Zod payload schemas", () => {
     expect(pullQuerySchema.parse({ since: "42", limit: "50" })).toEqual({ since: 42, limit: 50 });
     expect(pullQuerySchema.safeParse({ since: -1 }).success).toBe(false);
     expect(pullQuerySchema.safeParse({ limit: 501 }).success).toBe(false);
+  });
+
+  it("enforces MAX_MONEY_MINOR ceiling to avoid safe-integer overflow on budget multipliers (ADR-0014)", () => {
+    const tooLargeTx = transactionSchema.safeParse({
+      id: VALID_ID_1,
+      wallet_id: VALID_ID_2,
+      to_wallet_id: null,
+      category_id: null,
+      type: "expense",
+      amount_minor: MAX_MONEY_MINOR + 1,
+      occurred_at: "2026-12-06T00:00:00.000Z",
+      occurred_local_date: "2026-12-06",
+      note: null,
+      deleted_at: null,
+      created_at: "2026-12-06T00:00:00.000Z",
+      updated_at: "2026-12-06T00:00:00.000Z",
+      field_clock: {},
+    });
+    expect(tooLargeTx.success).toBe(false);
+
+    const tooLargeBudget = recordSchemas.budget.safeParse({
+      id: VALID_ID_1,
+      category_id: VALID_ID_2,
+      period: "2026-12",
+      limit_minor: MAX_MONEY_MINOR + 1,
+      deleted_at: null,
+      created_at: "2026-12-06T00:00:00.000Z",
+      updated_at: "2026-12-06T00:00:00.000Z",
+      field_clock: {},
+    });
+    expect(tooLargeBudget.success).toBe(false);
   });
 });

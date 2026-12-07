@@ -7,6 +7,7 @@ import {
   getMonthlyOverview,
   getMonthlyProjection,
   getTopExpenses,
+  getYearlyMonthlySeries,
 } from "../../src/db/queries";
 import {
   currentPeriod,
@@ -27,6 +28,7 @@ export default function StatsScreen() {
   const [groupByParent, setGroupByParent] = useState(true);
 
   const { monthStart, nextMonthStart, daysInMonth } = monthBounds(selectedPeriod);
+  const selectedYear = Number(selectedPeriod.slice(0, 4));
   const todayLocal = toLocalDate(new Date());
   const isCurrent = selectedPeriod === currentPeriod();
   const daysElapsed = isCurrent ? Number(todayLocal.slice(8, 10)) : daysInMonth;
@@ -68,8 +70,18 @@ export default function StatsScreen() {
     [monthStart, nextMonthStart],
     ["transaction", "category"],
   );
+  const yearlyQuery = useDbQuery(
+    (db) => getYearlyMonthlySeries(db, selectedYear),
+    [],
+    [selectedYear],
+    ["transaction"],
+  );
 
   const maxDaily = Math.max(1, ...trendQuery.data.map((d) => d.expense_minor));
+  const maxYearly = Math.max(
+    1,
+    ...yearlyQuery.data.map((m) => Math.max(m.income_minor, m.expense_minor)),
+  );
   const latestAvg7 = Math.round(trendQuery.data[trendQuery.data.length - 1]?.avg7_minor ?? 0);
 
   return (
@@ -155,12 +167,68 @@ export default function StatsScreen() {
 
       <Card>
         <View style={styles.rowBetween}>
+          <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>
+            Xu hướng 12 tháng ({selectedYear})
+          </Text>
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: t.income }]} />
+              <Text style={[styles.smallMeta, { color: t.textSecondary }]}>Thu</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: t.expense }]} />
+              <Text style={[styles.smallMeta, { color: t.textSecondary }]}>Chi</Text>
+            </View>
+          </View>
+        </View>
+        <View testID="chart-yearly-monthly" collapsable={false} style={styles.yearlyRow}>
+          {yearlyQuery.data.map((point) => {
+            const monthNum = Number(point.month.slice(5, 7));
+            const incHeight = Math.max(
+              point.income_minor > 0 ? 4 : 2,
+              Math.round((point.income_minor / maxYearly) * 72),
+            );
+            const expHeight = Math.max(
+              point.expense_minor > 0 ? 4 : 2,
+              Math.round((point.expense_minor / maxYearly) * 72),
+            );
+            return (
+              <View key={point.month} style={styles.yearlyCol}>
+                <View style={styles.yearlyBars}>
+                  <View
+                    style={[
+                      styles.yearlyBar,
+                      {
+                        height: incHeight,
+                        backgroundColor: point.income_minor > 0 ? t.income : t.surfaceMuted,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.yearlyBar,
+                      {
+                        height: expHeight,
+                        backgroundColor: point.expense_minor > 0 ? t.expense : t.surfaceMuted,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={[styles.yearlyLabel, { color: t.textSecondary }]}>T{monthNum}</Text>
+              </View>
+            );
+          })}
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.rowBetween}>
           <Text style={[styles.sectionTitle, { color: t.textPrimary }]}>Xu hướng 30 ngày</Text>
           <Text style={[styles.smallMeta, { color: t.textSecondary }]}>
             TB 7 ngày: {formatMoney(latestAvg7, "VND")}
           </Text>
         </View>
-        <View style={styles.sparkRow}>
+        <View testID="chart-daily-trend" collapsable={false} style={styles.sparkRow}>
           {trendQuery.data.map((point) => {
             const heightPct = Math.round((point.expense_minor / maxDaily) * 100);
             return (
@@ -275,5 +343,19 @@ const styles = StyleSheet.create({
   },
   sparkCol: { flex: 1, alignItems: "center", justifyContent: "flex-end" },
   sparkBar: { width: "100%", borderRadius: 2 },
+  legendRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  legendItem: { flexDirection: "row", gap: 4, alignItems: "center" },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  yearlyRow: {
+    height: 98,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 4,
+    paddingTop: 8,
+  },
+  yearlyCol: { flex: 1, alignItems: "center", justifyContent: "flex-end", gap: 4 },
+  yearlyBars: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 72 },
+  yearlyBar: { width: 6, borderRadius: 2 },
+  yearlyLabel: { fontSize: 10, fontVariant: ["tabular-nums"] },
   deltaText: { minWidth: 56, textAlign: "right", fontSize: 12, fontWeight: "700" },
 });

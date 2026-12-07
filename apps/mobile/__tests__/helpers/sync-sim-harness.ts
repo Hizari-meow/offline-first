@@ -110,24 +110,6 @@ export function createReferenceSyncServer(
     }
   }
 
-  function findConflictingLiveBudget(
-    categoryId: string,
-    period: string,
-    excludeId: string,
-  ): (SyncRecord & { server_version: number }) | null {
-    for (const rec of store.budget.values()) {
-      if (
-        rec.deleted_at === null &&
-        String(rec.category_id) === categoryId &&
-        String(rec.period) === period &&
-        rec.id !== excludeId
-      ) {
-        return rec;
-      }
-    }
-    return null;
-  }
-
   return {
     lastVersion: () => version,
 
@@ -158,30 +140,6 @@ export function createReferenceSyncServer(
 
           const existing = store[op.entity].get(parsed.id) ?? null;
           const merged = mergeRecord(op.entity, existing, parsed);
-
-          if (op.entity === "budget" && merged.deleted_at === null) {
-            const conflict = findConflictingLiveBudget(
-              String(merged.category_id),
-              String(merged.period),
-              merged.id,
-            );
-            if (conflict) {
-              const conflictIso =
-                merged.updated_at > conflict.updated_at ? merged.updated_at : conflict.updated_at;
-              if (merged.id < conflict.id) {
-                version += 1;
-                store.budget.set(conflict.id, {
-                  ...conflict,
-                  deleted_at: conflictIso,
-                  updated_at: conflictIso,
-                  server_version: version,
-                });
-              } else {
-                merged.deleted_at = conflictIso;
-                merged.updated_at = conflictIso;
-              }
-            }
-          }
 
           version += 1;
           store[op.entity].set(merged.id, { ...merged, server_version: version });

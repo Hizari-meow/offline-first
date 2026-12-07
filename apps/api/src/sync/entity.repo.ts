@@ -211,35 +211,6 @@ export class EntityRepo {
     };
   }
 
-  async findConflictingLiveBudget(
-    tx: Prisma.TransactionClient,
-    userId: string,
-    categoryId: string,
-    period: string,
-    excludeId: string,
-  ): Promise<SyncRecord | null> {
-    const row = await tx.budget.findFirst({
-      where: {
-        userId,
-        categoryId,
-        period,
-        deletedAt: null,
-        id: { not: excludeId },
-      },
-    });
-    if (!row) return null;
-    return {
-      id: row.id,
-      category_id: row.categoryId,
-      period: row.period,
-      limit_minor: Number(row.limitMinor),
-      field_clock: toClock(row.fieldClock),
-      created_at: row.createdAt.toISOString(),
-      updated_at: row.updatedAt.toISOString(),
-      deleted_at: null,
-    };
-  }
-
   async upsert(
     tx: Prisma.TransactionClient,
     entity: EntityName,

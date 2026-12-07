@@ -237,3 +237,13 @@ export async function logoutAccount(): Promise<void> {
   useUiStore.getState().setSyncStatus("idle");
   useUiStore.getState().setSyncError(null);
 }
+
+export async function deleteAccountAndClearLocal(): Promise<void> {
+  const runtime = getRuntime();
+  await runtime.session.deleteAccount();
+  await clearLocalUserData(runtime.db, true);
+  useUiStore.getState().setSyncUserEmail(null);
+  useUiStore.getState().setPendingAuthChoiceUserId(null);
+  useUiStore.getState().setSyncStatus("idle");
+  useUiStore.getState().setSyncError(null);
+}

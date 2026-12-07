@@ -3,6 +3,9 @@ import { HLC_FORMAT_REGEX } from "./hlc";
 
 export const hlcSchema = z.string().regex(HLC_FORMAT_REGEX, "INVALID_HLC");
 
+/** Trần số nguyên tiền tệ (10^12) để các phép nhân ngưỡng (* 5, * 1000) luôn nằm trong MAX_SAFE_INTEGER (ADR-0014). */
+export const MAX_MONEY_MINOR = 1_000_000_000_000;
+
 const isoDateTimeSchema = z.iso.datetime({ offset: true });
 const isoLocalDateSchema = z.iso.date();
 const periodMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "INVALID_PERIOD");
@@ -22,7 +25,7 @@ export const transactionSchema = z
     to_wallet_id: z.uuid().nullable(),
     category_id: z.uuid().nullable(),
     type: z.enum(["income", "expense", "transfer"]),
-    amount_minor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    amount_minor: z.number().int().positive().max(MAX_MONEY_MINOR),
     occurred_at: isoDateTimeSchema,
     occurred_local_date: isoLocalDateSchema,
     note: z.string().max(500).nullable(),
@@ -62,11 +65,7 @@ export const walletSchema = z.object({
   ...baseRecordShape,
   name: z.string().min(1).max(60),
   currency: z.string().length(3),
-  opening_balance_minor: z
-    .number()
-    .int()
-    .min(-Number.MAX_SAFE_INTEGER)
-    .max(Number.MAX_SAFE_INTEGER),
+  opening_balance_minor: z.number().int().min(-MAX_MONEY_MINOR).max(MAX_MONEY_MINOR),
   archived: z.boolean(),
 });
 
@@ -83,7 +82,7 @@ export const budgetSchema = z.object({
   ...baseRecordShape,
   category_id: z.uuid(),
   period: periodMonthSchema,
-  limit_minor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  limit_minor: z.number().int().positive().max(MAX_MONEY_MINOR),
 });
 
 export const recordSchemas = {

@@ -217,6 +217,22 @@ export class AuthService {
     return user;
   }
 
+  async deleteAccount(userId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      // Xóa tường minh theo thứ tự khóa ngoại (bảng con trước, phá tự tham chiếu replaced_by trên refresh_tokens).
+      await tx.transaction.deleteMany({ where: { userId } });
+      await tx.budget.deleteMany({ where: { userId } });
+      await tx.category.deleteMany({ where: { userId } });
+      await tx.wallet.deleteMany({ where: { userId } });
+      await tx.processedOp.deleteMany({ where: { userId } });
+      await tx.device.deleteMany({ where: { userId } });
+      await tx.refreshToken.updateMany({ where: { userId }, data: { replacedBy: null } });
+      await tx.refreshToken.deleteMany({ where: { userId } });
+      await tx.userSyncCounter.deleteMany({ where: { userId } });
+      await tx.user.deleteMany({ where: { id: userId } });
+    });
+  }
+
   private async issueRefreshToken(
     tx: Prisma.TransactionClient,
     userId: string,

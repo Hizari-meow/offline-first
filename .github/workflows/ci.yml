@@ -48,6 +48,17 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Verify release AndroidManifest forbids cleartext traffic
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          CI: "1"
+        run: |
+          pnpm --filter mobile exec expo prebuild --platform android
+          grep -q 'android:usesCleartextTraffic="false"' apps/mobile/android/app/src/main/AndroidManifest.xml
+          ! grep -q 'networkSecurityConfig' apps/mobile/android/app/src/main/AndroidManifest.xml
+          [ ! -f apps/mobile/android/app/src/main/res/xml/network_security_config.xml ]
+          rm -rf apps/mobile/android
+
       - name: Test
         env:
           DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
@@ -123,6 +134,7 @@ jobs:
       - name: Prebuild Android native project
         env:
           EXPO_NO_TELEMETRY: "1"
+          EXPO_E2E_CLEARTEXT: "1"
           EXPO_PUBLIC_API_URL: http://localhost:3000
           EXPO_PUBLIC_SYNC_POLL_MS: "2500"
         run: pnpm --filter mobile exec expo prebuild --platform android --non-interactive

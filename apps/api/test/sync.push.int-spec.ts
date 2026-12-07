@@ -1,4 +1,4 @@
-import { MAX_DRIFT_MS } from "sync-core";
+import { MAX_DRIFT_MS, resolveEffectiveLiveBudgets } from "sync-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AuthService } from "../src/auth/auth.service";
 import { SyncService } from "../src/sync/sync.service";
@@ -297,7 +297,7 @@ describe("SyncService.push integration (real Postgres)", () => {
     });
   });
 
-  it("resolves concurrent live budgets on same (category_id, period) deterministically", async () => {
+  it("preserves concurrent live budgets without synthetic server overwrites and deduplicates at read time via min(id) (ADR-0013)", async () => {
     const { user } = await auth.register("budgetconflict@example.com", "StrongPassword123!");
     const catId = "01950000-0000-7000-8000-000000000010";
 
@@ -346,7 +346,15 @@ describe("SyncService.push integration (real Postgres)", () => {
     const b2 = await ctx.prisma.budget.findUniqueOrThrow({
       where: { userId_id: { userId: user.id, id: "01950000-0000-7000-8000-0000000000b2" } },
     });
+    // Server giữ nguyên dữ liệu gốc (không bịa tombstone hay updated_at mới)
     expect(b1.deletedAt).toBeNull();
-    expect(b2.deletedAt?.toISOString()).toBe("2026-12-06T00:01:00.000Z");
+    expect(b2.deletedAt).toBeNull();
+    expect(b2.updatedAt.toISOString()).toBe("2026-12-06T00:00:00.000Z");
+
+    const effective = resolveEffectiveLiveBudgets([
+      { id: b2.id, category_id: b2.categoryId, period: b2.period, deleted_at: null },
+      { id: b1.id, category_id: b1.categoryId, period: b1.period, deleted_at: null },
+    ]);
+    expect(effective.map((b) => b.id)).toEqual(["01950000-0000-7000-8000-0000000000b1"]);
   });
 });

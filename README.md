@@ -17,21 +17,42 @@ Mọi thao tác ghi đều chạy cục bộ vào SQLite trước (phản hồi 
    - `resolveEffectiveCategoryParents` phá chu trình (`argmin(id)` theo từ điển), nén độ sâu > 2 về gốc, và cắt cạnh lệch `type` ở tầng đọc mà không sửa ngầm `parent_id` thô trong SQLite, giúp kéo dữ liệu thiếu thứ tự qua nhiều trang vẫn khôi phục nguyên vẹn quan hệ cha-con ([`categories.ts`](packages/sync-core/src/categories.ts)).
 4. **Chống lệch đồng hồ đa tầng (`ADR-0008`):**
    - Server từ chối từng op lệch tương lai `+24h`; client phát hiện bản ghi pull lệch `> 24h` so với giờ máy sẽ đặt cờ bền **tạm dừng push** (giữ nguyên `outbox`), lưu `skipped_from_version`, và tự lùi cursor kéo bù ngay khi đồng hồ bình thường.
-5. **Phát hiện 2 lỗi hội tụ tinh vi nhờ Model-Based Chaos/Fuzz Testing:**
-   - Fuzz test trên 3 thiết bị SQLite với mất mạng ngẫu nhiên sau commit và lệch giờ ±18h phát hiện: (a) local budget conflict guard bịa `updated_at` mới làm `pickMaxIso` phân kỳ vĩnh viễn với server; (b) bản ghi ngân sách tạm ẩn bị kẹt vĩnh viễn nếu bản ghi chặn bị xóa cục bộ sau đó. Đã khắc phục triệt để bằng sentinel tombstone `"9999-12-31T23:59:59.999Z"` + cơ chế tự khôi phục [`restoreSuppressedBudgetIfFree`](apps/mobile/src/db/records.ts).
-6. **Kiểm chứng trên thiết bị Android thật (`VD-01..03`) trong CI:**
-   - GitHub Actions chạy Android Emulator (KVM) cài APK release (`expo-sqlite` thật) + **Maestro** + NestJS API & PostgreSQL sống: tạo ví/lưu trữ (`ADR-0007`), tạo giao dịch offline, cold restart, đồng bộ tài khoản thật, đẩy giao dịch từ Thiết bị B và xác minh UI tự cập nhật không cần kéo tải lại.
+5. **Phát hiện & giải quyết triệt để 2 lỗi hội tụ tinh vi nhờ Model-Based Chaos/Fuzz Testing:**
+   - Fuzz test trên 3 thiết bị SQLite với mất mạng ngẫu nhiên sau commit và lệch giờ ±18h phát hiện: (a) `FUZZ_SEED=201293` — push ack nâng `cursor` nhầm qua các op peer chưa pull và xung đột ngân sách bịa `updated_at`; (b) `FUZZ_SEED=185403` — ngân sách trùng `(category_id, period)` tạm ẩn bằng tombstone giả bị kẹt vĩnh viễn khi bản ghi chặn bị xóa.
+   - Đã loại bỏ hoàn toàn sentinel tombstone và xử lý trùng live budget thuần túy tại tầng đọc (`resolveEffectiveLiveBudgets` giữ `id` nhỏ nhất, [`budgets.ts`](packages/sync-core/src/budgets.ts), `ADR-0013`), giữ cả `201293` & `185403` làm regression seed cố định.
+6. **Kiểm chứng trên thiết bị Android thật (`VD-01..03`) & Stage 6 trong CI:**
+   - GitHub Actions chạy Android Emulator (KVM) cài APK release (`expo-sqlite` thật) + **Maestro** + NestJS API & PostgreSQL sống: offline CRUD + cold restart, đồng bộ tài khoản, live pull từ Thiết bị B, biểu đồ 12 tháng, xuất CSV an toàn, App Lock PIN, và xóa tài khoản `DELETE /me`.
+
+---
+
+## Giới hạn hiện tại (Known Limitations)
+
+- **Nền tảng kiểm chứng UI E2E:** Maestro smoke suite hiện chạy trên **Android Emulator** (`ubuntu-latest` KVM); chưa chạy trực tiếp trên iOS Simulator / thiết bị iOS vật lý (iOS mới kiểm chứng qua `tsc`, Jest và `expo export` bundle).
+- **Hiệu năng tải cao (Load Test):** Chưa chạy benchmark k6/wrk đa user đồng thời quy mô lớn trên `/sync/push` và `/sync/pull`.
+- **Xử lý trùng ngân sách sống (`ADR-0013` — `Proposed`):** Bỏ unique index cục bộ để tránh trạng thái giả trong dữ liệu sync, thay bằng deduplicate tất định lúc đọc (`id` nhỏ nhất) trong lúc chờ chốt `ADR-0013` ở Cổng 6.
+- **Sinh trắc học trên thiết bị/Emulator:** Thiết bị chưa đăng ký vân tay/FaceID (bao gồm Android Emulator CI) sẽ dùng fallback mã PIN 4–8 số băm SHA-256 kèm salt trong `SecureStore`.
+
+---
+
+## Những vấn đề khó đã gặp (Engineering War Stories)
+
+1. **Lỗ hổng `cursor` khi transaction commit lệch thứ tự:** Nếu dùng `BIGSERIAL` toàn cục, TX-10 commit sau TX-11 khiến client kéo tới 11 và bỏ sót vĩnh viễn 10 -> giải quyết bằng `user_sync_counters ... FOR UPDATE` tuần tự theo `user_id`.
+2. **Mất dữ liệu âm thầm do lệch đồng hồ (`ADR-0008`):** Nếu máy bị chậm giờ mà vẫn push, HLC cũ sẽ thua LWW trên server -> đặt cờ bền **tạm dừng push**, giữ nguyên `outbox`, lưu `skipped_from_version`, tự kéo bù khi giờ bình thường.
+3. **Retry `/sync/push` khi mất gói HTTP 200:** Client gửi lại đúng `op_id`, server tra `processed_ops(user_id, op_id)` trong cùng transaction để trả nguyên kết quả cũ (`applied`/`rejected`) mà không nhân đôi `server_version`.
+4. **Lệch múi giờ quanh nửa đêm trong báo cáo tháng:** Không suy diễn tháng từ `occurred_at` UTC lúc query; lưu bất biến `occurred_local_date` (`YYYY-MM-DD`) theo giờ địa phương lúc tạo giao dịch.
+5. **Strict Refresh Token Rotation vs đứt mạng / OS kill (`ADR-0012`):** Khi `/auth/refresh` bị coi là reuse, app giữ nguyên toàn bộ SQLite + `outbox`, chuyển sang trạng thái `Cần đăng nhập`, và cho đồng bộ tiếp ngay khi đăng nhập lại đúng tài khoản.
+6. **Bẫy sentinel năm `9999` từ fuzzer (`FUZZ_SEED=201293`, `185403`):** Sentinel trong `deleted_at` có nguy cơ lọt ra outbox/server nếu rò rỉ biên giới -> chuyển sang read-time deduplication sạch sẽ (`ADR-0013`), khóa hai seed `201293` & `185403` thành hồi quy bắt buộc.
 
 ---
 
 ## Cấu trúc Monorepo
 
-| Gói / Thư mục                              | Vai trò                                                                                                                                                                                              |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`packages/sync-core`](packages/sync-core) | Pure TypeScript sync kernel: HLC (`hlc.ts`), field-level LWW merge (`merge.ts`), Zod schemas (`schemas.ts`), clock clamp (`clamp.ts`), `resolveEffectiveCategoryParents` (`categories.ts`)           |
-| [`apps/mobile`](apps/mobile)               | React Native / Expo Router UI, SQLite schema/queries (`src/db`), atomic `mutate` & `SyncEngine` (`src/sync`), auth single-flight & onboarding policy (`src/auth`)                                    |
-| [`apps/api`](apps/api)                     | NestJS 12 REST API (`/auth/*`, `/sync/push`, `/sync/pull`, `/health`), Prisma PostgreSQL composite multi-tenant schema, Argon2id + Refresh Token Rotation, Redis fail-open rate limiter (`ADR-0011`) |
-| [`docs/adr`](docs/adr)                     | 12 Architecture Decision Records ghi lại bối cảnh, lựa chọn và đánh đổi từng quyết định                                                                                                              |
+| Gói / Thư mục                              | Vai trò                                                                                                                                                                                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`packages/sync-core`](packages/sync-core) | Pure TypeScript sync kernel: HLC (`hlc.ts`), field-level LWW merge (`merge.ts`), Zod schemas (`schemas.ts`), clock clamp (`clamp.ts`), `resolveEffectiveCategoryParents` (`categories.ts`), `resolveEffectiveLiveBudgets` (`budgets.ts`)       |
+| [`apps/mobile`](apps/mobile)               | React Native / Expo Router UI, SQLite schema/queries (`src/db`), atomic `mutate` & `SyncEngine` (`src/sync`), auth single-flight & onboarding policy (`src/auth`), CSV export (`src/features/export`), PIN/Biometric App Lock (`src/security`) |
+| [`apps/api`](apps/api)                     | NestJS 12 REST API (`/auth/*`, `DELETE /me`, `/sync/push`, `/sync/pull`, `/health`), Prisma PostgreSQL composite multi-tenant schema, Argon2id + Refresh Token Rotation, Redis fail-open rate limiter (`ADR-0011`)                             |
+| [`docs/adr`](docs/adr)                     | 14 Architecture Decision Records ghi lại bối cảnh, lựa chọn và đánh đổi từng quyết định                                                                                                                                                        |
 
 ---
 

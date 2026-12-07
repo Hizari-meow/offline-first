@@ -2,7 +2,7 @@ import { findLiveBudgetByCategoryPeriod, listCategories } from "../../db/queries
 import type { DbClient } from "../../db/types";
 import { validateBudgetInput } from "../../domain";
 import type { ClockPort } from "../../sync/clock";
-import { mutate } from "../../sync/mutate";
+import { mutate, mutateBatch } from "../../sync/mutate";
 import { getRuntime } from "../../sync/runtime";
 
 export interface ActionContext {
@@ -50,5 +50,33 @@ export async function deleteBudget(
   budgetId: string,
   ctx: ActionContext = getRuntime(),
 ): Promise<string> {
-  return mutate(ctx.db, ctx.clock, "budget", { id: budgetId }, { remove: true, origin: "user" });
+  // ADR-0013: khi có nhiều bản ghi ngân sách sống trùng (category_id, period) do tạo offline đồng thời,
+  // xóa tất cả bản ghi cùng nhóm để bản ghi từng bị ẩn ở tầng đọc không trồi lên sau khi xóa.
+  const target = await ctx.db.getFirstAsync<{ category_id: string; period: string }>(
+    `SELECT category_id, period FROM budgets WHERE id = ? LIMIT 1`,
+    budgetId,
+  );
+
+  if (!target) {
+    return mutate(ctx.db, ctx.clock, "budget", { id: budgetId }, { remove: true, origin: "user" });
+  }
+
+  const groupRows = await ctx.db.getAllAsync<{ id: string }>(
+    `SELECT id FROM budgets WHERE deleted_at IS NULL AND category_id = ? AND period = ?`,
+    target.category_id,
+    target.period,
+  );
+  const ids = Array.from(new Set([budgetId, ...groupRows.map((r) => r.id)]));
+
+  await mutateBatch(
+    ctx.db,
+    ctx.clock,
+    ids.map((id) => ({
+      entity: "budget" as const,
+      patch: { id },
+      remove: true,
+      origin: "user" as const,
+    })),
+  );
+  return budgetId;
 }

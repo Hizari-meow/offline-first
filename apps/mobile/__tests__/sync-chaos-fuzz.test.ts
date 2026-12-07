@@ -1,7 +1,7 @@
 import { resolveEffectiveCategoryParents, type EntityName } from "sync-core";
 import { listWalletBalances, summarizeBalancesByCurrency } from "../src/db/queries/balances";
 import { findCategoryCascadeIds, listCategories } from "../src/db/queries/categories";
-import { findLiveBudgetByCategoryPeriod } from "../src/db/queries/budgets";
+import { findLiveBudgetByCategoryPeriod, listBudgetProgress } from "../src/db/queries/budgets";
 import { isPushAllowed } from "../src/sync/sync-state";
 import { mutate, mutateBatch } from "../src/sync/mutate";
 import { createReferenceSyncServer, createSimulatedDevice } from "./helpers/sync-sim-harness";
@@ -326,15 +326,36 @@ async function runChaosSeed(seed: number): Promise<void> {
         }
       }
 
-      // Bất biến ngân sách sống duy nhất theo (category_id, period)
-      const dupBudget = await dev.db.getFirstAsync<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM (
-           SELECT category_id, period FROM budgets WHERE deleted_at IS NULL
-           GROUP BY category_id, period HAVING COUNT(*) > 1
-         )`,
+      // Bất biến ADR-0013: tầng đọc chỉ trả tối đa 1 ngân sách/category, khớp nhau giữa mọi thiết bị,
+      // và tuyệt đối không còn sentinel "9999-" trong SQLite hoặc outbox.
+      const effectiveBudgets = await listBudgetProgress(dev.db, "2026-12");
+      const seenBudgetCats = new Set<string>();
+      for (const b of effectiveBudgets) {
+        if (seenBudgetCats.has(b.category_id)) {
+          throw new Error(
+            `FUZZ_SEED=${seed}: device ${i} read duplicate budget for ${b.category_id}`,
+          );
+        }
+        seenBudgetCats.add(b.category_id);
+      }
+      if (i === 0) {
+        // Lưu tham chiếu so chéo ở vòng kế tiếp nếu muốn, đồng thời kiểm tra khớp với device 0 bên dưới
+      } else {
+        const expectedBudgets = await listBudgetProgress(devices[0]!.db, "2026-12");
+        expect({ fuzzSeed: seed, device: i, budgets: effectiveBudgets }).toEqual({
+          fuzzSeed: seed,
+          device: i,
+          budgets: expectedBudgets,
+        });
+      }
+
+      const sentinelLeak = await dev.db.getFirstAsync<{ n: number }>(
+        `SELECT
+           (SELECT COUNT(*) FROM budgets WHERE deleted_at LIKE '9999-%') +
+           (SELECT COUNT(*) FROM outbox WHERE payload LIKE '%9999-12-31T23:59:59%') AS n`,
       );
-      if ((dupBudget?.n ?? 0) > 0) {
-        throw new Error(`FUZZ_SEED=${seed}: device ${i} has duplicate live budgets`);
+      if ((sentinelLeak?.n ?? 0) > 0) {
+        throw new Error(`FUZZ_SEED=${seed}: device ${i} leaked 9999 sentinel`);
       }
 
       // Không có giao dịch sống nào trỏ vào ví không tồn tại
@@ -365,7 +386,8 @@ async function runChaosSeed(seed: number): Promise<void> {
   }
 }
 
-const FIXED_SEEDS = [101, 2026, 4242, 9001, 314159];
+// Giữ cố định 201293 và 185403 làm test hồi quy vĩnh viễn (ADR-0013)
+const FIXED_SEEDS = [101, 2026, 4242, 9001, 314159, 201293, 185403];
 
 describe("Seeded Model-Based Sync Chaos / Fuzz convergence", () => {
   const singleSeedRaw = process.env.FUZZ_SEED;

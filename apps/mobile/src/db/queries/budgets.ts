@@ -2,6 +2,7 @@ import {
   computeBudgetStatus,
   monthBounds,
   resolveEffectiveCategoryParents,
+  resolveEffectiveLiveBudgets,
   type BudgetStatus,
   type CategoryType,
 } from "../../domain";
@@ -29,6 +30,7 @@ interface BudgetRow {
   category_icon: string | null;
   period: string;
   limit_minor: number;
+  deleted_at: string | null;
 }
 
 export async function listBudgetProgress(
@@ -36,7 +38,7 @@ export async function listBudgetProgress(
   period: string,
 ): Promise<BudgetProgressItem[]> {
   const { monthStart, nextMonthStart } = monthBounds(period);
-  const [budgets, livingCats, perCatExpense] = await Promise.all([
+  const [rawBudgets, livingCats, perCatExpense] = await Promise.all([
     db.getAllAsync<BudgetRow>(
       `SELECT
          b.id,
@@ -45,7 +47,8 @@ export async function listBudgetProgress(
          c.color AS category_color,
          c.icon AS category_icon,
          b.period,
-         b.limit_minor
+         b.limit_minor,
+         b.deleted_at
        FROM budgets b
        JOIN categories c
          ON c.id = b.category_id
@@ -74,6 +77,7 @@ export async function listBudgetProgress(
     ),
   ]);
 
+  const budgets = resolveEffectiveLiveBudgets(rawBudgets);
   const effectiveParents = resolveEffectiveCategoryParents(livingCats);
   const spentByCategory = new Map<string, number>();
   for (const row of perCatExpense) {
@@ -115,6 +119,7 @@ export async function findLiveBudgetByCategoryPeriod(
     `SELECT id, limit_minor
      FROM budgets
      WHERE deleted_at IS NULL AND category_id = ? AND period = ?
+     ORDER BY id ASC
      LIMIT 1`,
     categoryId,
     period,

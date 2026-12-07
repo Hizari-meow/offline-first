@@ -97,3 +97,21 @@ node scripts/e2e-push-device-b.mjs --verify-note "An trua song song" >>.maestro-
   exit 1
 }
 cat .maestro-debug/device-b.log
+
+set +e
+"$HOME/.maestro/bin/maestro" test --debug-output .maestro-debug --flatten-debug-output apps/mobile/.maestro/03-stage6-csv-applock-delete-account.yaml >.maestro-debug/maestro-part3.log 2>&1
+RC3=$?
+set -e
+cp .maestro-debug/maestro-part3.log .maestro-debug/maestro.log
+cat .maestro-debug/maestro.log
+if [ "$RC3" -ne 0 ]; then
+  dump_failure_context "$RC3" "PART3"
+  exit "$RC3"
+fi
+
+node scripts/e2e-push-device-b.mjs --verify-deleted >>.maestro-debug/device-b.log 2>&1 || {
+  cat .maestro-debug/device-b.log
+  dump_failure_context 1 "VERIFY_DELETED"
+  exit 1
+}
+cat .maestro-debug/device-b.log

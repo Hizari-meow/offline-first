@@ -1,0 +1,123 @@
+appId: com.hizarimeow.expensetracker
+---
+# Stage 6 E2E trên app thật: đăng nhập lại -> full resync -> biểu đồ 12 tháng -> CSV export -> App Lock PIN -> DELETE /me
+- scrollUntilVisible:
+    element:
+      id: "input-auth-email"
+    direction: UP
+- tapOn:
+    id: "input-auth-email"
+- inputText: "e2e-sync@example.com"
+- pressKey: Enter
+- tapOn:
+    id: "input-auth-password"
+- inputText: "StrongPass123!"
+- pressKey: Enter
+- tapOn:
+    id: "btn-auth-login"
+- extendedWaitUntil:
+    visible: ".*e2e-sync@example.com.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*Đã đồng bộ.*"
+    timeout: 20000
+
+# 1. Đồng bộ lại toàn bộ (full resync giữ outbox, đặt cursor = 0)
+- tapOn:
+    id: "btn-full-resync"
+- extendedWaitUntil:
+    visible: ".*Đã đồng bộ.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*0 pending.*"
+    timeout: 15000
+
+# 2. Kiểm tra biểu đồ 12 tháng trên tab Thống kê
+- tapOn: "Thống kê"
+- extendedWaitUntil:
+    visible: ".*Xu hướng 12 tháng.*"
+    timeout: 10000
+- assertVisible:
+    id: "chart-yearly-monthly"
+
+# 3. Xuất CSV & xác minh dữ liệu giao dịch đã sync
+- tapOn: "Danh mục"
+- scrollUntilVisible:
+    element:
+      id: "btn-export-csv"
+    direction: DOWN
+- tapOn:
+    id: "btn-export-csv"
+- extendedWaitUntil:
+    visible: ".*Bun bo Hue.*"
+    timeout: 15000
+- assertVisible: ".*An trua song song.*"
+- tapOn:
+    id: "btn-close-csv-modal"
+
+# 4. Thiết lập App Lock PIN, khóa ngay, mở khóa bằng PIN, rồi tắt khóa
+- scrollUntilVisible:
+    element:
+      id: "btn-setup-app-lock"
+    direction: DOWN
+- tapOn:
+    id: "btn-setup-app-lock"
+- extendedWaitUntil:
+    visible: "Thiết lập mã PIN"
+    timeout: 10000
+- tapOn:
+    id: "input-setup-lock-pin"
+- inputText: "1234"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "btn-confirm-enable-lock"
+    direction: DOWN
+- tapOn:
+    id: "btn-confirm-enable-lock"
+- scrollUntilVisible:
+    element:
+      id: "btn-lock-app-now"
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: "btn-lock-app-now"
+    timeout: 10000
+- tapOn:
+    id: "btn-lock-app-now"
+- extendedWaitUntil:
+    visible: "Ứng dụng đang khóa"
+    timeout: 10000
+- assertVisible:
+    id: "screen-app-lock"
+- tapOn:
+    id: "input-unlock-pin"
+- inputText: "1234"
+- pressKey: Enter
+- tapOn:
+    id: "btn-unlock-pin"
+- extendedWaitUntil:
+    visible: "Danh mục & Đồng bộ"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "btn-disable-app-lock"
+    direction: DOWN
+- tapOn:
+    id: "btn-disable-app-lock"
+
+# 5. Xóa tài khoản vĩnh viễn (DELETE /me) và xác minh quay về Local-only
+- scrollUntilVisible:
+    element:
+      id: "btn-open-delete-account"
+    direction: DOWN
+- tapOn:
+    id: "btn-open-delete-account"
+- extendedWaitUntil:
+    visible: "Xác nhận xóa tài khoản"
+    timeout: 10000
+- tapOn:
+    id: "btn-confirm-delete-account"
+- extendedWaitUntil:
+    visible: ".*Local-only.*"
+    timeout: 20000

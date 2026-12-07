@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { listBudgetProgress, listCategories } from "../../src/db/queries";
-import { formatMoney, parseMoneyInput } from "../../src/domain";
+import { formatBudgetRemainingLabel, formatMoney, parseMoneyInput } from "../../src/domain";
 import { deleteBudget, upsertBudget } from "../../src/features/budgets/actions";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
 import { useUiStore } from "../../src/store/ui-store";
@@ -147,9 +147,7 @@ export default function BudgetsScreen() {
                     { color: b.remaining_minor < 0 ? t.expense : t.textPrimary },
                   ]}
                 >
-                  {b.remaining_minor < 0
-                    ? `Vượt ${formatMoney(Math.abs(b.remaining_minor), "VND")}`
-                    : `Còn ${formatMoney(b.remaining_minor, "VND")}`}
+                  {formatBudgetRemainingLabel(b.remaining_minor, "VND")}
                 </Text>
               </View>
 

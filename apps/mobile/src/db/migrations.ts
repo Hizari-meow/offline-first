@@ -1,7 +1,7 @@
-import { SCHEMA_V1 } from "./schema";
+import { SCHEMA_V1, SCHEMA_V2 } from "./schema";
 import type { DbClient } from "./types";
 
-const MIGRATIONS: readonly string[] = [SCHEMA_V1];
+const MIGRATIONS: readonly string[] = [SCHEMA_V1, SCHEMA_V2];
 
 export async function migrate(db: DbClient): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");

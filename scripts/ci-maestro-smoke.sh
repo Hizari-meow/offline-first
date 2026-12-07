@@ -52,13 +52,17 @@ dump_failure_context() {
 import re, os
 xml = open(".maestro-debug/ui.xml", errors="ignore").read() if os.path.exists(".maestro-debug/ui.xml") else ""
 vals = [m for m in re.findall(r"(?:text|content-desc|resource-id)=\"([^\"]+)\"", xml) if m.strip()]
-print(" | ".join(vals[:40]))
+head = vals[:20]
+tail = vals[-20:] if len(vals) > 20 else []
+print(" | ".join(head) + (" ||TAIL|| " + " | ".join(tail) if tail else ""))
 ' 2>/dev/null || true)
   APP_LOG=$(grep -iE 'ReactNative|Expo|SQLite|SecureStore|expensetracker|AndroidRuntime|FATAL|chromium|libc' .maestro-debug/logcat.txt | tail -n 12 | tr '\n' ' ' | cut -c1-900 || true)
   FOCUS_WIN=$("$ADB" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tr '\n' ' ' | cut -c1-400 || true)
-  echo "::error::MAESTRO_${label}_HEAD(rc=$rc) :: $(head -n 15 .maestro-debug/maestro.log | tr '\n' ' ' | cut -c1-900)"
-  echo "::error::MAESTRO_${label}_TAIL(rc=$rc) :: $(grep -E 'COMPLETED|FAILED|WARNED|Assertion' .maestro-debug/maestro.log | tail -n 12 | tr '\n' ' ' | cut -c1-900)"
-  echo "::error::UI_DUMP :: ${FOCUS_WIN} :: ${UI_SUMMARY:0:700}"
+  FAIL_LINES=$(grep -B 1 -A 4 -E 'FAILED|Exception|Assertion' .maestro-debug/maestro.log | tail -n 12 | tr '\n' ' ' | tail -c 900 || true)
+  LOG_TAIL=$(tail -n 25 .maestro-debug/maestro.log | tr '\n' ' ' | tail -c 900 || true)
+  echo "::error::MAESTRO_${label}_FAIL(rc=$rc) :: ${FAIL_LINES}"
+  echo "::error::MAESTRO_${label}_TAIL(rc=$rc) :: ${LOG_TAIL}"
+  echo "::error::UI_DUMP :: ${FOCUS_WIN} :: ${UI_SUMMARY:0:900}"
   echo "::error::APP_LOG :: ${APP_LOG}"
 }
 

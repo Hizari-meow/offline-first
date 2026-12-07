@@ -160,6 +160,7 @@ appId: com.hizarimeow.expensetracker
     id: "input-auth-password"
 - inputText: "StrongPass123!"
 - pressKey: Enter
+- hideKeyboard
 - tapOn:
     id: "btn-auth-register"
 - extendedWaitUntil:

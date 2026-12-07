@@ -375,7 +375,7 @@ export default function SettingsScreen() {
         </Text>
         <PrimaryButton
           testID="btn-export-csv"
-          label={csvBusy ? "Đang tạo CSV..." : "Xuất giao dịch CSV"}
+          label={csvBusy ? "Đang tạo CSV..." : "Xuất file CSV"}
           icon="download-outline"
           disabled={csvBusy}
           onPress={() => void handleExportCsv()}

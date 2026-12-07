@@ -27,6 +27,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: "Tổng quan",
+          tabBarButtonTestID: "tab-overview",
           tabBarIcon: tabIcon("wallet-outline", t.textSecondary),
         }}
       />
@@ -34,6 +35,7 @@ export default function TabsLayout() {
         name="transactions"
         options={{
           title: "Giao dịch",
+          tabBarButtonTestID: "tab-transactions",
           tabBarIcon: tabIcon("swap-vertical-outline", t.textSecondary),
         }}
       />
@@ -41,6 +43,7 @@ export default function TabsLayout() {
         name="stats"
         options={{
           title: "Thống kê",
+          tabBarButtonTestID: "tab-stats",
           tabBarIcon: tabIcon("bar-chart-outline", t.textSecondary),
         }}
       />
@@ -48,6 +51,7 @@ export default function TabsLayout() {
         name="budgets"
         options={{
           title: "Ngân sách",
+          tabBarButtonTestID: "tab-budgets",
           tabBarIcon: tabIcon("pie-chart-outline", t.textSecondary),
         }}
       />
@@ -55,6 +59,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: "Danh mục",
+          tabBarButtonTestID: "tab-settings",
           tabBarIcon: tabIcon("grid-outline", t.textSecondary),
         }}
       />

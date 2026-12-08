@@ -1,6 +1,8 @@
 import { SEED_HLC, seedEntityId } from "../src/domain";
 import { migrate } from "../src/db/migrations";
+import { listBudgetProgress } from "../src/db/queries";
 import { readRecord } from "../src/db/records";
+import { SCHEMA_V1 } from "../src/db/schema";
 import { wrapSerializedDbClient } from "../src/db/serialize";
 import { seedDefaults } from "../src/db/seed";
 import { createClock } from "../src/sync/clock";
@@ -309,6 +311,83 @@ describe("sqlite migrations, deviceId, seed, and mutate outbox", () => {
       expect(maxActiveWriters).toBe(1);
       expect(order).toEqual(["tx1", "run2", "tx3", "exec4", "tx5"]);
       expect(seenTimeout).toBe(5000);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("migrates existing SQLite V1 data to V2, dropping budgets_unique_live while preserving rows (ADR-0013)", async () => {
+    const db = createInMemoryDb();
+    try {
+      await db.execAsync(`${SCHEMA_V1}\nPRAGMA user_version = 1;`);
+
+      const walletId = "01950000-0000-7000-8000-0000000000a1";
+      const catId = "01950000-0000-7000-8000-0000000000c1";
+      const txId = "01950000-0000-7000-8000-0000000000d1";
+      const budgetHighId = "01950000-0000-7000-8000-0000000000b2";
+      const budgetLowId = "01950000-0000-7000-8000-0000000000b1";
+
+      await db.runAsync(
+        `INSERT INTO wallets (id, name, currency, opening_balance_minor, archived, field_clock, created_at, updated_at, deleted_at, server_version)
+         VALUES (?, 'Ví V1', 'VND', 500000, 0, '{}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', NULL, 1)`,
+        walletId,
+      );
+      await db.runAsync(
+        `INSERT INTO categories (id, parent_id, name, type, icon, color, field_clock, created_at, updated_at, deleted_at, server_version)
+         VALUES (?, NULL, 'Ăn uống', 'expense', NULL, '#E11D48', '{}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', NULL, 2)`,
+        catId,
+      );
+      await db.runAsync(
+        `INSERT INTO transactions (id, wallet_id, to_wallet_id, category_id, type, amount_minor, occurred_at, occurred_local_date, note, field_clock, created_at, updated_at, deleted_at, server_version)
+         VALUES (?, ?, NULL, ?, 'expense', 250000, '2026-12-05T03:00:00.000Z', '2026-12-05', 'Dữ liệu từ V1', '{}', '2026-12-05T03:00:00.000Z', '2026-12-05T03:00:00.000Z', NULL, 3)`,
+        txId,
+        walletId,
+        catId,
+      );
+      await db.runAsync(
+        `INSERT INTO budgets (id, category_id, period, limit_minor, field_clock, created_at, updated_at, deleted_at, server_version)
+         VALUES (?, ?, '2026-12', 2000000, '{}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', NULL, 4)`,
+        budgetHighId,
+        catId,
+      );
+
+      // Ở V1, budgets_unique_live chặn thêm bản ghi trùng (category_id, period)
+      await expect(
+        db.runAsync(
+          `INSERT INTO budgets (id, category_id, period, limit_minor, field_clock, created_at, updated_at, deleted_at, server_version)
+           VALUES (?, ?, '2026-12', 1000000, '{}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', NULL, 5)`,
+          budgetLowId,
+          catId,
+        ),
+      ).rejects.toThrow(/UNIQUE/i);
+
+      await migrate(db);
+
+      const ver = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+      expect(ver?.user_version).toBe(2);
+
+      const legacyIdx = await db.getFirstAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'budgets_unique_live'",
+      );
+      expect(legacyIdx).toBeNull();
+
+      // Bảo toàn toàn bộ dữ liệu V1 đã có và cho phép nạp bản ghi trùng để khử trùng lúc đọc
+      await expect(
+        db.runAsync(
+          `INSERT INTO budgets (id, category_id, period, limit_minor, field_clock, created_at, updated_at, deleted_at, server_version)
+           VALUES (?, ?, '2026-12', 1000000, '{}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', NULL, 5)`,
+          budgetLowId,
+          catId,
+        ),
+      ).resolves.toBeDefined();
+
+      const progress = await listBudgetProgress(db, "2026-12");
+      expect(progress).toHaveLength(1);
+      expect(progress[0]).toMatchObject({
+        id: budgetLowId,
+        limit_minor: 1_000_000,
+        spent_minor: 250_000,
+      });
     } finally {
       db.close();
     }

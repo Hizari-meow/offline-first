@@ -30,6 +30,10 @@ const refreshSchema = z.object({
   refreshToken: z.string().min(16),
 });
 
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(128),
+});
+
 function parseBody<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
@@ -86,9 +90,11 @@ export class MeController {
 
   @Delete("me")
   @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @UseGuards(JwtAuthGuard)
-  async deleteMe(@CurrentUser() user: AuthUser) {
-    await this.auth.deleteAccount(user.userId);
+  async deleteMe(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const dto = parseBody(deleteAccountSchema, body);
+    await this.auth.deleteAccount(user.userId, dto.password);
     return { deleted: true };
   }
 }

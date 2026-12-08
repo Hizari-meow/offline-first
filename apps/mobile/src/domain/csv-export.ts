@@ -37,8 +37,23 @@ export function formatAmountMajorCsv(amountMinor: number, currency: string): str
 }
 
 /**
+ * Escape theo chuẩn RFC 4180 khi chứa dấu phẩy, ngoặc kép hoặc xuống dòng (không thêm `'`).
+ * Dùng cho cột số / hệ thống do app sinh ra (kể cả số âm).
+ */
+export function quoteCsvCell(raw: string | null | undefined): string {
+  if (raw === null || raw === undefined) {
+    return "";
+  }
+  const str = String(raw);
+  if (/[,"\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
  * Chống CSV formula injection (=, +, -, @, kể cả tab/space đứng trước)
- * và escape theo chuẩn RFC 4180 khi chứa dấu phẩy, ngoặc kép hoặc xuống dòng.
+ * cho các trường nhập tự do (ghi chú, tên ví, tên danh mục) rồi bọc quote RFC 4180.
  */
 export function sanitizeCsvCell(raw: string | null | undefined): string {
   if (raw === null || raw === undefined) {
@@ -46,29 +61,24 @@ export function sanitizeCsvCell(raw: string | null | undefined): string {
   }
   const str = String(raw);
   const safe = FORMULA_PREFIX_RE.test(str) || CONTROL_PREFIX_RE.test(str) ? `'${str}` : str;
-  if (/[,"\r\n]/.test(safe)) {
-    return `"${safe.replaceAll('"', '""')}"`;
-  }
-  return safe;
+  return quoteCsvCell(safe);
 }
 
 export function buildTransactionsCsv(rows: readonly CsvTransactionRow[]): string {
   const header = "id,date,occurred_at,type,amount,currency,wallet,to_wallet,category,note";
   const lines = rows.map((row) =>
     [
-      row.id,
-      row.date,
-      row.occurred_at,
-      row.type,
-      formatAmountMajorCsv(row.amount_minor, row.currency),
-      row.currency,
-      row.wallet_name,
-      row.to_wallet_name ?? "",
-      row.category_name ?? "",
-      row.note ?? "",
-    ]
-      .map(sanitizeCsvCell)
-      .join(","),
+      quoteCsvCell(row.id),
+      quoteCsvCell(row.date),
+      quoteCsvCell(row.occurred_at),
+      quoteCsvCell(row.type),
+      quoteCsvCell(formatAmountMajorCsv(row.amount_minor, row.currency)),
+      quoteCsvCell(row.currency),
+      sanitizeCsvCell(row.wallet_name),
+      sanitizeCsvCell(row.to_wallet_name ?? ""),
+      sanitizeCsvCell(row.category_name ?? ""),
+      sanitizeCsvCell(row.note ?? ""),
+    ].join(","),
   );
   return `${UTF8_BOM}${[header, ...lines].join("\r\n")}`;
 }

@@ -22,7 +22,12 @@ import {
   type CsvExportResult,
 } from "../../src/features/export/csv";
 import { useDbQuery } from "../../src/features/shared/useDbQuery";
-import { getAppLock, useAppLock } from "../../src/security/runtime-lock";
+import {
+  getAppLock,
+  getPrivacyScreen,
+  useAppLock,
+  usePrivacyScreen,
+} from "../../src/security/runtime-lock";
 import { useUiStore } from "../../src/store/ui-store";
 import {
   deleteAccountAndClearLocal,
@@ -69,10 +74,12 @@ export default function SettingsScreen() {
   const [lockTimeoutInput, setLockTimeoutInput] = useState(30_000);
   const [lockError, setLockError] = useState<string | null>(null);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const lockState = useAppLock();
+  const privacyState = usePrivacyScreen();
   const syncStatus = useUiStore((s) => s.syncStatus);
   const syncUserEmail = useUiStore((s) => s.syncUserEmail);
   const pendingAuthChoiceUserId = useUiStore((s) => s.pendingAuthChoiceUserId);
@@ -129,11 +136,17 @@ export default function SettingsScreen() {
   };
 
   const handleConfirmDeleteAccount = async () => {
+    if (!deletePassword) {
+      setDeleteError("Vui lòng nhập mật khẩu hiện tại để xác nhận");
+      return;
+    }
     setDeleteBusy(true);
     setDeleteError(null);
     try {
-      await deleteAccountAndClearLocal();
+      await deleteAccountAndClearLocal(deletePassword);
+      setDeletePassword("");
       setDeleteModalVisible(false);
+      Keyboard.dismiss();
     } catch (err) {
       setDeleteError((err as Error).message);
     } finally {
@@ -452,6 +465,13 @@ export default function SettingsScreen() {
             }}
           />
         )}
+        <PrimaryButton
+          testID="btn-toggle-privacy-screen"
+          label={`Che nội dung chuyển app: ${privacyState.enabled ? "Đang bật" : "Đang tắt"}`}
+          variant="secondary"
+          icon="eye-off-outline"
+          onPress={() => void getPrivacyScreen().setEnabled(!privacyState.enabled)}
+        />
       </Card>
 
       {syncUserEmail ? (
@@ -466,6 +486,7 @@ export default function SettingsScreen() {
             variant="danger"
             icon="trash-outline"
             onPress={() => {
+              setDeletePassword("");
               setDeleteError(null);
               setDeleteModalVisible(true);
             }}
@@ -749,10 +770,10 @@ export default function SettingsScreen() {
             >
               <FormField
                 testID="input-setup-lock-pin"
-                label="Mã PIN (4-8 chữ số)"
+                label="Mã PIN (4-12 chữ số, khuyến nghị 6 số)"
                 value={lockPinInput}
                 onChangeText={setLockPinInput}
-                placeholder="1234"
+                placeholder="123456"
                 secureTextEntry
                 keyboardType="number-pad"
                 returnKeyType="done"
@@ -795,7 +816,10 @@ export default function SettingsScreen() {
       <Modal
         visible={deleteModalVisible}
         animationType="slide"
-        onRequestClose={() => setDeleteModalVisible(false)}
+        onRequestClose={() => {
+          setDeletePassword("");
+          setDeleteModalVisible(false);
+        }}
       >
         <SafeAreaView style={[styles.modalSafe, { backgroundColor: t.background }]}>
           <View style={[styles.modalHeader, { borderBottomColor: t.border }]}>
@@ -803,34 +827,56 @@ export default function SettingsScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Đóng xác nhận xóa"
-              onPress={() => setDeleteModalVisible(false)}
+              onPress={() => {
+                setDeletePassword("");
+                setDeleteModalVisible(false);
+              }}
               style={styles.iconBtn}
             >
               <Ionicons name="close" size={24} color={t.textPrimary} />
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={styles.modalBody}>
-            <Text style={{ color: t.textPrimary, fontSize: 15 }}>
-              Tài khoản {syncUserEmail} và toàn bộ ví, danh mục, giao dịch, ngân sách trên máy chủ
-              cùng thiết bị này sẽ bị xóa vĩnh viễn.
-            </Text>
-            {deleteError ? (
-              <Text style={{ color: t.expense, fontWeight: "600" }}>{deleteError}</Text>
-            ) : null}
-            <PrimaryButton
-              testID="btn-confirm-delete-account"
-              label={deleteBusy ? "Đang xóa..." : "Xác nhận xóa vĩnh viễn"}
-              variant="danger"
-              disabled={deleteBusy}
-              onPress={() => void handleConfirmDeleteAccount()}
-            />
-            <PrimaryButton
-              label="Hủy"
-              variant="secondary"
-              disabled={deleteBusy}
-              onPress={() => setDeleteModalVisible(false)}
-            />
-          </ScrollView>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.modalSafe}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={{ color: t.textPrimary, fontSize: 15 }}>
+                Tài khoản {syncUserEmail} và toàn bộ ví, danh mục, giao dịch, ngân sách trên máy chủ
+                cùng thiết bị này sẽ bị xóa vĩnh viễn.
+              </Text>
+              <FormField
+                testID="input-delete-account-password"
+                label="Mật khẩu hiện tại"
+                value={deletePassword}
+                onChangeText={setDeletePassword}
+                placeholder="Nhập mật khẩu để xác nhận"
+                secureTextEntry
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
+                error={deleteError}
+              />
+              <PrimaryButton
+                testID="btn-confirm-delete-account"
+                label={deleteBusy ? "Đang xóa..." : "Xác nhận xóa vĩnh viễn"}
+                variant="danger"
+                disabled={deleteBusy}
+                onPress={() => void handleConfirmDeleteAccount()}
+              />
+              <PrimaryButton
+                label="Hủy"
+                variant="secondary"
+                disabled={deleteBusy}
+                onPress={() => {
+                  setDeletePassword("");
+                  setDeleteModalVisible(false);
+                }}
+              />
+            </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </ScreenContainer>

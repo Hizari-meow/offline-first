@@ -57,6 +57,42 @@ describe("CSV export & formula injection prevention", () => {
     expect(lines[1]).toContain(",55000,VND,Tiền mặt,,Ăn uống,'=CMD('calc')");
   });
 
+  it("never prefixes app-generated negative numbers while neutralizing =, -, @ free-text cells and transfers", () => {
+    const csv = buildTransactionsCsv([
+      {
+        id: "tx-neg-vnd",
+        date: "2026-12-07",
+        occurred_at: "2026-12-07T03:00:00.000Z",
+        type: "expense",
+        amount_minor: -55_000,
+        currency: "VND",
+        wallet_name: "-Ví âm",
+        to_wallet_name: null,
+        category_name: "@Ăn",
+        note: "=SUM(1+1)",
+      },
+      {
+        id: "tx-neg-usd-transfer",
+        date: "2026-12-07",
+        occurred_at: "2026-12-07T04:00:00.000Z",
+        type: "transfer",
+        amount_minor: -1250,
+        currency: "USD",
+        wallet_name: "Tiền mặt",
+        to_wallet_name: "Ngân hàng",
+        category_name: null,
+        note: "-giam gia",
+      },
+    ]);
+    const lines = csv.slice(1).split("\r\n");
+    expect(lines[1]).toBe(
+      "tx-neg-vnd,2026-12-07,2026-12-07T03:00:00.000Z,expense,-55000,VND,'-Ví âm,,'@Ăn,'=SUM(1+1)",
+    );
+    expect(lines[2]).toBe(
+      "tx-neg-usd-transfer,2026-12-07,2026-12-07T04:00:00.000Z,transfer,-12.50,USD,Tiền mặt,Ngân hàng,,'-giam gia",
+    );
+  });
+
   it("exports live SQLite transactions (including transfers) and excludes soft-deleted rows", async () => {
     const db = createInMemoryDb();
     try {

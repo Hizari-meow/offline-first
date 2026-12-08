@@ -1,8 +1,8 @@
 # ADR-0013: Khử trùng ngân sách đồng thời `(category_id, period)` tại thời điểm đọc (`resolveEffectiveLiveBudgets`)
 
-- **Trạng thái:** Proposed
+- **Trạng thái:** Accepted
 - **Ngày:** 2026-12-07
-- **Người quyết định:** Tech Lead / Architect & Client/Backend Engineers (chờ Project Owner duyệt)
+- **Người quyết định:** Project Owner (duyệt tại Cổng Giai đoạn 6) & Tech Lead / Architect
 
 ## Bối cảnh
 
@@ -22,7 +22,7 @@ Tuy nhiên, khi hai hoặc ba thiết bị offline độc lập tạo ngân sác
    - Khi tầng đọc (`listBudgetProgress`) truy xuất các ngân sách đang sống, hàm thuần tất định **`resolveEffectiveLiveBudgets(budgets)`** gom theo `(category_id, period)` và chỉ giữ bản ghi có `id` nhỏ nhất theo thứ tự từ điển (ẩn các bản ghi trùng còn lại).
    - Khi người dùng bấm **Sửa** từ UI (`findLiveBudgetByCategoryPeriod`), app sửa đúng bản ghi thắng (`ORDER BY id ASC LIMIT 1`). Khi người dùng bấm **Xóa** (`deleteBudget`), `mutateBatch` đánh dấu xóa mềm **tất cả** các bản ghi đang sống cùng `(category_id, period)` để bản ghi từng bị ẩn không tự "trồi lên" thay thế.
 
-## Quyết định (Đề xuất)
+## Quyết định (Accepted)
 
 Chọn **Lựa chọn B**:
 
@@ -30,6 +30,8 @@ Chọn **Lựa chọn B**:
 2. Hạ ràng buộc `budgets_unique_live` xuống index tìm kiếm thường ở SQLite (`SCHEMA_V2`) và PostgreSQL (migration `20261207000000_drop_budgets_unique_live`).
 3. Cài đặt **`resolveEffectiveLiveBudgets`** trong `packages/sync-core/src/budgets.ts`, kiểm chứng tính bất biến hoán vị và lũy đẳng bằng property-based test (`fast-check`), và giữ cố định `FUZZ_SEED=201293` + `FUZZ_SEED=185403` trong bộ test hồi quy.
 
-## Đánh đổi
+## Đánh đổi & Ghi chú vận hành
 
 - Trong bảng `budgets` trên đĩa có thể tạm thời tồn tại > 1 dòng `deleted_at IS NULL` cho cùng `(category_id, period)` khi hai máy tạo song song khi offline. Đổi lại, giao thức đồng bộ **không còn bất kỳ trạng thái ngầm cục bộ hay ghi đè phi giao hoán nào** trong dữ liệu sync, bảo đảm mọi máy và server luôn hội tụ chính xác về cùng một trạng thái byte-for-byte.
+- **Ghi chú (a) — Hành vi ở biên (chấp nhận có chủ đích):** Nếu người dùng sửa hạn mức trên ngân sách đang hiển thị (`id` nhỏ nhất cục bộ tại thời điểm đó), sau đó một bản ghi ngân sách sống trùng `(category_id, period)` có `id` nhỏ hơn theo từ điển được sync từ thiết bị khác tới, tầng đọc `resolveEffectiveLiveBudgets` sẽ chuyển sang hiển thị bản ghi có `id` nhỏ hơn nên chỉnh sửa trước đó trông như "biến mất" (bản ghi kia vẫn tồn tại trong DB; nếu người dùng xóa ngân sách trên UI, `deleteBudget` sẽ xóa mềm toàn bộ bản ghi sống trùng `(category_id, period)`). Đánh đổi này được chấp nhận chính thức để tránh tombstone giả.
+- **Ghi chú (b) — Kỷ luật migration PostgreSQL từ lần deploy đầu tiên:** Kể từ lần deploy production đầu tiên, mọi migration PostgreSQL **CHỈ THÊM MỚI (append-only)** bằng migration mới, tuyệt đối không chỉnh sửa file migration đã chạy.

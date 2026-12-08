@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -217,7 +218,20 @@ export class AuthService {
     return user;
   }
 
-  async deleteAccount(userId: string): Promise<void> {
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+    if (!user) {
+      throw new NotFoundException("User not found");
+    }
+
+    const valid = await argon2.verify(user.passwordHash, password);
+    if (!valid) {
+      throw new ForbiddenException("Mật khẩu xác nhận không đúng");
+    }
+
     await this.prisma.$transaction(async (tx) => {
       // Xóa tường minh theo thứ tự khóa ngoại (bảng con trước, phá tự tham chiếu replaced_by trên refresh_tokens).
       await tx.transaction.deleteMany({ where: { userId } });

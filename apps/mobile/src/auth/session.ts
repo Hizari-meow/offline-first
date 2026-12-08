@@ -35,7 +35,7 @@ export interface AuthSession {
   refreshSingleFlight(failedAccessToken?: string | null): Promise<string>;
   clearTokens(): Promise<void>;
   logout(): Promise<void>;
-  deleteAccount(): Promise<void>;
+  deleteAccount(password: string): Promise<void>;
 }
 
 export class SessionExpiredError extends Error {
@@ -201,7 +201,10 @@ export function createAuthSession(deps: {
       await clearTokens();
     },
 
-    async deleteAccount(): Promise<void> {
+    async deleteAccount(password: string): Promise<void> {
+      if (!password) {
+        throw new Error("Vui lòng nhập mật khẩu hiện tại để xác nhận");
+      }
       let token = await this.getAccessToken();
       if (!token) {
         token = await this.refreshSingleFlight(null);
@@ -210,7 +213,11 @@ export function createAuthSession(deps: {
       const sendDelete = (bearer: string) =>
         fetchFn(`${deps.baseUrl}/me`, {
           method: "DELETE",
-          headers: { Authorization: `Bearer ${bearer}` },
+          headers: {
+            Authorization: `Bearer ${bearer}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ password }),
         });
 
       let res = await sendDelete(token);
@@ -219,7 +226,16 @@ export function createAuthSession(deps: {
         res = await sendDelete(refreshed);
       }
       if (!res.ok) {
-        throw new Error(`Không thể xóa tài khoản (HTTP ${res.status})`);
+        let message = `Không thể xóa tài khoản (HTTP ${res.status})`;
+        try {
+          const errBody = (await res.json()) as { message?: unknown };
+          if (typeof errBody?.message === "string" && errBody.message.trim().length > 0) {
+            message = errBody.message;
+          }
+        } catch {
+          // Bỏ qua nếu body không phải JSON
+        }
+        throw new Error(message);
       }
       await clearTokens();
     },

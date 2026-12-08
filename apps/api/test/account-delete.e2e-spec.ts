@@ -28,6 +28,56 @@ describe("Account deletion (DELETE /me) E2E", () => {
     await closeTestContext(ctx);
   });
 
+  it("rejects DELETE /me when password is missing or wrong and leaves all 10 tables untouched", async () => {
+    const server = ctx.app.getHttpServer();
+    const reg = await request(server)
+      .post("/auth/register")
+      .send({ email: "keepme@example.com", password: "StrongPassword123!" })
+      .expect(201);
+    const token: string = reg.body.accessToken;
+    const userId: string = reg.body.user.id;
+    const deviceId = "01950000-0000-7000-8000-000000000099";
+
+    await request(server)
+      .post("/devices")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ deviceId, platform: "android", pushToken: "push-keep" })
+      .expect(200);
+
+    await sync.push(userId, {
+      deviceId,
+      ops: [
+        {
+          opId: "01950000-0000-7000-8000-a00000000091",
+          entity: "wallet",
+          payload: makeWalletPayload({
+            id: "01950000-0000-7000-8000-000000000199",
+            name: "Ví giữ lại",
+          }),
+        },
+      ],
+    });
+
+    await request(server)
+      .delete("/me")
+      .set("Authorization", `Bearer ${token}`)
+      .send({})
+      .expect(400);
+    await request(server)
+      .delete("/me")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ password: "WrongPassword999!" })
+      .expect(403);
+
+    expect(await ctx.prisma.user.count({ where: { id: userId } })).toBe(1);
+    expect(await ctx.prisma.wallet.count({ where: { userId } })).toBe(1);
+    expect(await ctx.prisma.processedOp.count({ where: { userId } })).toBe(1);
+    expect(await ctx.prisma.device.count({ where: { userId } })).toBe(1);
+    expect(await ctx.prisma.refreshToken.count({ where: { userId } })).toBe(1);
+    expect(await ctx.prisma.userSyncCounter.count({ where: { userId } })).toBe(1);
+    await request(server).get("/me").set("Authorization", `Bearer ${token}`).expect(200);
+  });
+
   it("deletes all data of User A across all 10 tables, revokes tokens, and leaves User B untouched", async () => {
     const server = ctx.app.getHttpServer();
 
@@ -117,10 +167,37 @@ describe("Account deletion (DELETE /me) E2E", () => {
       });
     }
 
-    // User A gọi DELETE /me
+    // User A gửi thiếu mật khẩu (400) hoặc sai mật khẩu (403) -> KHÔNG xóa bất kỳ bảng nào
+    await request(server)
+      .delete("/me")
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({})
+      .expect(400);
+
+    await request(server)
+      .delete("/me")
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({ password: "WrongPassword999!" })
+      .expect(403);
+
+    expect(await ctx.prisma.user.count({ where: { id: userAId } })).toBe(1);
+    expect(await ctx.prisma.wallet.count({ where: { userId: userAId } })).toBe(1);
+    expect(await ctx.prisma.category.count({ where: { userId: userAId } })).toBe(1);
+    expect(await ctx.prisma.budget.count({ where: { userId: userAId } })).toBe(1);
+    expect(await ctx.prisma.transaction.count({ where: { userId: userAId } })).toBe(1);
+    expect(await ctx.prisma.processedOp.count({ where: { userId: userAId } })).toBe(4);
+    expect(await ctx.prisma.device.count({ where: { userId: userAId } })).toBe(1);
+    expect(
+      await ctx.prisma.refreshToken.count({ where: { userId: userAId } }),
+    ).toBeGreaterThanOrEqual(1);
+    expect(await ctx.prisma.userSyncCounter.count({ where: { userId: userAId } })).toBe(1);
+    await request(server).get("/me").set("Authorization", `Bearer ${tokenA}`).expect(200);
+
+    // User A xác nhận đúng mật khẩu khi gọi DELETE /me
     const delRes = await request(server)
       .delete("/me")
       .set("Authorization", `Bearer ${tokenA}`)
+      .send({ password: "StrongPassword123!" })
       .expect(200);
     expect(delRes.body).toEqual({ deleted: true });
 

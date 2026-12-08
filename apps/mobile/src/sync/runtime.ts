@@ -238,9 +238,12 @@ export async function logoutAccount(): Promise<void> {
   useUiStore.getState().setSyncError(null);
 }
 
-export async function deleteAccountAndClearLocal(): Promise<void> {
+export async function deleteAccountAndClearLocal(password: string): Promise<void> {
+  if (!password) {
+    throw new Error("Vui lòng nhập mật khẩu hiện tại để xác nhận");
+  }
   const runtime = getRuntime();
-  await runtime.session.deleteAccount();
+  await runtime.session.deleteAccount(password);
   await clearLocalUserData(runtime.db, true);
   useUiStore.getState().setSyncUserEmail(null);
   useUiStore.getState().setPendingAuthChoiceUserId(null);

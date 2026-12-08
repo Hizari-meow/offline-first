@@ -341,19 +341,36 @@ describe("Mobile Auth single-flight, sqliteStore failed ops, and ADR-0006/0010 A
         expense_tracker_user_id: "u-del-1",
         expense_tracker_user_email: "del@example.com",
       });
-      const fetchMock = jest.fn(
-        async () => new Response(JSON.stringify({ deleted: true }), { status: 200 }),
-      );
+      const fetchMock = jest.fn(async (_url: string, init?: RequestInit) => {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { password?: string };
+        if (parsed.password !== "StrongPass123!") {
+          return new Response(JSON.stringify({ message: "Mật khẩu xác nhận không đúng" }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      });
       const session = createAuthSession({
         baseUrl: "http://api.local",
         secureStore,
         fetchImpl: fetchMock as unknown as typeof fetch,
       });
 
-      await session.deleteAccount();
-      expect(fetchMock).toHaveBeenCalledWith("http://api.local/me", {
+      await expect(session.deleteAccount("WrongPass!")).rejects.toThrow(
+        "Mật khẩu xác nhận không đúng",
+      );
+      expect(await session.getAccessToken()).toBe("at-valid");
+      expect(await secureStore.getItemAsync("expense_tracker_refresh_token")).toBe("rt-valid");
+
+      await session.deleteAccount("StrongPass123!");
+      expect(fetchMock).toHaveBeenLastCalledWith("http://api.local/me", {
         method: "DELETE",
-        headers: { Authorization: "Bearer at-valid" },
+        headers: {
+          Authorization: "Bearer at-valid",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ password: "StrongPass123!" }),
       });
       expect(await session.getAccessToken()).toBeNull();
       expect(await secureStore.getItemAsync("expense_tracker_refresh_token")).toBeNull();

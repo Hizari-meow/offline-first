@@ -12,22 +12,59 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { getAppLock, useAppLock } from "../src/security/runtime-lock";
+import {
+  getAppLock,
+  getPrivacyScreen,
+  useAppLock,
+  usePrivacyScreen,
+} from "../src/security/runtime-lock";
 import { bootstrapLocalApp } from "../src/sync/runtime";
 import { FormField, PrimaryButton } from "../src/ui/components";
 import { useTheme } from "../src/ui/theme";
 
-function AppLockGate({ biometricAvailable }: { biometricAvailable: boolean }) {
+function AppLockGate({
+  biometricAvailable,
+  failedAttempts,
+  lockedUntilMs,
+}: {
+  biometricAvailable: boolean;
+  failedAttempts: number;
+  lockedUntilMs: number | null;
+}) {
   const t = useTheme();
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!lockedUntilMs || lockedUntilMs <= Date.now()) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= lockedUntilMs) {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lockedUntilMs]);
+
+  const cooldownSeconds =
+    lockedUntilMs !== null && lockedUntilMs > nowMs ? Math.ceil((lockedUntilMs - nowMs) / 1000) : 0;
 
   const handleUnlockPin = async () => {
+    if (cooldownSeconds > 0) return;
     setError(null);
     Keyboard.dismiss();
     const ok = await getAppLock().unlockWithPin(pin.trim());
     if (!ok) {
-      setError("Mã PIN không đúng");
+      const latest = getAppLock().getState();
+      if (latest.lockedUntilMs && latest.lockedUntilMs > Date.now()) {
+        const secs = Math.ceil((latest.lockedUntilMs - Date.now()) / 1000);
+        setError(`Tạm khóa do nhập sai nhiều lần. Thử lại sau ${secs}s.`);
+      } else {
+        setError(`Mã PIN không đúng (lần sai ${latest.failedAttempts}/5)`);
+      }
       return;
     }
     setPin("");
@@ -40,6 +77,11 @@ function AppLockGate({ biometricAvailable }: { biometricAvailable: boolean }) {
       setError("Xác thực sinh trắc học thất bại, vui lòng nhập PIN");
     }
   };
+
+  const activeError =
+    cooldownSeconds > 0
+      ? `Tạm khóa do nhập sai nhiều lần (${failedAttempts} lần). Thử lại sau ${cooldownSeconds}s.`
+      : error;
 
   return (
     <KeyboardAvoidingView
@@ -57,17 +99,18 @@ function AppLockGate({ biometricAvailable }: { biometricAvailable: boolean }) {
             label="Mã PIN"
             value={pin}
             onChangeText={setPin}
-            placeholder="4-8 chữ số"
+            placeholder="4-12 chữ số (khuyến nghị 6 số)"
             secureTextEntry
             keyboardType="number-pad"
             returnKeyType="done"
             onSubmitEditing={() => Keyboard.dismiss()}
-            error={error}
+            error={activeError}
           />
           <PrimaryButton
             testID="btn-unlock-pin"
-            label="Mở khóa bằng PIN"
+            label={cooldownSeconds > 0 ? `Đang tạm khóa (${cooldownSeconds}s)` : "Mở khóa bằng PIN"}
             icon="lock-open-outline"
+            disabled={cooldownSeconds > 0}
             onPress={() => void handleUnlockPin()}
           />
           {biometricAvailable ? (
@@ -88,6 +131,7 @@ function AppLockGate({ biometricAvailable }: { biometricAvailable: boolean }) {
 export default function RootLayout() {
   const t = useTheme();
   const lockState = useAppLock();
+  const privacyState = usePrivacyScreen();
   const [ready, setReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -95,7 +139,7 @@ export default function RootLayout() {
   useEffect(() => {
     let alive = true;
     setBootError(null);
-    Promise.all([bootstrapLocalApp(), getAppLock().init()])
+    Promise.all([bootstrapLocalApp(), getAppLock().init(), getPrivacyScreen().init()])
       .then(() => {
         if (alive) setReady(true);
       })
@@ -131,7 +175,24 @@ export default function RootLayout() {
               <Stack.Screen name="(tabs)" />
             </Stack>
           </View>
-          {isLocked ? <AppLockGate biometricAvailable={lockState.biometricAvailable} /> : null}
+          {isLocked ? (
+            <AppLockGate
+              biometricAvailable={lockState.biometricAvailable}
+              failedAttempts={lockState.failedAttempts}
+              lockedUntilMs={lockState.lockedUntilMs}
+            />
+          ) : null}
+          {privacyState.obscured ? (
+            <View
+              testID="screen-privacy-curtain"
+              style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: t.background }]}
+            >
+              <Text style={[styles.title, { color: t.textPrimary }]}>Expense Tracker</Text>
+              <Text style={[styles.subtitle, { color: t.textSecondary }]}>
+                Nội dung đã được che bảo mật
+              </Text>
+            </View>
+          ) : null}
         </View>
       )}
     </SafeAreaProvider>

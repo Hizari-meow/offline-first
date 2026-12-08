@@ -29,8 +29,9 @@ Mọi thao tác ghi đều chạy cục bộ vào SQLite trước (phản hồi 
 
 - **Nền tảng kiểm chứng UI E2E:** Maestro smoke suite hiện chạy trên **Android Emulator** (`ubuntu-latest` KVM); chưa chạy trực tiếp trên iOS Simulator / thiết bị iOS vật lý (iOS mới kiểm chứng qua `tsc`, Jest và `expo export` bundle).
 - **Hiệu năng tải cao (Load Test):** Chưa chạy benchmark k6/wrk đa user đồng thời quy mô lớn trên `/sync/push` và `/sync/pull`.
-- **Xử lý trùng ngân sách sống (`ADR-0013` — `Proposed`):** Bỏ unique index cục bộ để tránh trạng thái giả trong dữ liệu sync, thay bằng deduplicate tất định lúc đọc (`id` nhỏ nhất) trong lúc chờ chốt `ADR-0013` ở Cổng 6.
-- **Sinh trắc học trên thiết bị/Emulator:** Thiết bị chưa đăng ký vân tay/FaceID (bao gồm Android Emulator CI) sẽ dùng fallback mã PIN 4–8 số băm SHA-256 kèm salt trong `SecureStore`.
+- **Xử lý trùng ngân sách sống (`ADR-0013` — `Accepted`):** Bỏ unique index cục bộ để tránh trạng thái giả trong dữ liệu sync, thay bằng deduplicate tất định lúc đọc (`id` nhỏ nhất). Chấp nhận trường hợp biên: nếu sửa hạn mức trên bản đang hiển thị rồi máy khác sync về bản trùng có `id` nhỏ hơn, UI chuyển sang bản kia nên phần sửa trông như "biến mất".
+- **Bảo mật PIN & dữ liệu local:** Khóa PIN / Sinh trắc học **chỉ là cổng giao diện (UI gate)**, có giới hạn số lần thử sai kèm thời gian chờ tăng dần lưu bền trong `SecureStore`; cơ sở dữ liệu SQLite cục bộ (`expense.db`) **không mã hóa ở tầng lưu trữ (không dùng SQLCipher)**.
+- **Sinh trắc học trên thiết bị/Emulator:** Thiết bị chưa đăng ký vân tay/FaceID (bao gồm Android Emulator CI) sẽ dùng fallback mã PIN 4–12 số (khuyến nghị 6 số) băm SHA-256 kèm salt (`@noble/hashes`) trong `SecureStore`.
 
 ---
 

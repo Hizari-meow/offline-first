@@ -104,7 +104,7 @@ appId: com.hizarimeow.expensetracker
     timeout: 10000
 - tapOn:
     id: "input-setup-lock-pin"
-- inputText: "1234"
+- inputText: "123456"
 - pressKey: Enter
 - scrollUntilVisible:
     element:
@@ -131,7 +131,7 @@ appId: com.hizarimeow.expensetracker
     id: "screen-app-lock"
 - tapOn:
     id: "input-unlock-pin"
-- inputText: "1234"
+- inputText: "123456"
 - pressKey: Enter
 - scrollUntilVisible:
     element:
@@ -162,6 +162,15 @@ appId: com.hizarimeow.expensetracker
 - extendedWaitUntil:
     visible: "Xác nhận xóa tài khoản"
     timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "input-delete-account-password"
+    direction: DOWN
+    visibilityPercentage: 100
+- tapOn:
+    id: "input-delete-account-password"
+- inputText: "StrongPass123!"
+- pressKey: Enter
 - scrollUntilVisible:
     element:
       id: "btn-confirm-delete-account"

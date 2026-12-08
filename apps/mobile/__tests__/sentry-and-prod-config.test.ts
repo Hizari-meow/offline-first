@@ -55,7 +55,7 @@ describe("Stage 7 Mobile Sentry scrubber, HTTPS production guard, EAS config & c
     expect(serialized).not.toContain("rt-mobile-secret");
   });
 
-  it("enforces HTTPS EXPO_PUBLIC_API_URL in production builds unless EXPO_E2E_CLEARTEXT=1", () => {
+  it("enforces HTTPS EXPO_PUBLIC_API_URL in production builds while permitting loopback in non-prod E2E release", () => {
     expect(() => resolveApiBaseUrl({ EXPO_PUBLIC_APP_ENV: "production" }, false)).toThrow(
       /required/i,
     );
@@ -67,6 +67,13 @@ describe("Stage 7 Mobile Sentry scrubber, HTTPS production guard, EAS config & c
       ),
     ).toThrow(/https:\/\//i);
 
+    expect(() =>
+      resolveApiBaseUrl(
+        { EXPO_PUBLIC_APP_ENV: "production", EXPO_PUBLIC_API_URL: "http://localhost:3000" },
+        false,
+      ),
+    ).toThrow(/https:\/\//i);
+
     expect(
       resolveApiBaseUrl(
         { EXPO_PUBLIC_APP_ENV: "production", EXPO_PUBLIC_API_URL: "https://api.example.com/" },
@@ -74,17 +81,15 @@ describe("Stage 7 Mobile Sentry scrubber, HTTPS production guard, EAS config & c
       ),
     ).toBe("https://api.example.com");
 
-    // E2E emulator cleartext flag explicitly permits http://localhost:3000 when set during prebuild
-    expect(
-      resolveApiBaseUrl(
-        {
-          EXPO_PUBLIC_APP_ENV: "production",
-          EXPO_PUBLIC_API_URL: "http://localhost:3000",
-          EXPO_E2E_CLEARTEXT: "1",
-        },
-        false,
-      ),
-    ).toBe("http://localhost:3000");
+    // CI Android Emulator E2E release APK (không phải profile production) dùng loopback adb reverse
+    expect(resolveApiBaseUrl({ EXPO_PUBLIC_API_URL: "http://localhost:3000" }, false)).toBe(
+      "http://localhost:3000",
+    );
+
+    // Release build không phải profile production nhưng trỏ ra host ngoài bằng HTTP vẫn bị chặn
+    expect(() =>
+      resolveApiBaseUrl({ EXPO_PUBLIC_API_URL: "http://api.example.com" }, false),
+    ).toThrow(/https:\/\//i);
   });
 
   it("verifies eas.json production profiles never set EXPO_E2E_CLEARTEXT and use remote credentials", () => {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PG_ADMIN_URL="${DRILL_PG_ADMIN_URL:-postgresql://expense:dev_password_change_me@localhost:5432/postgres}"
-PG_BASE_URL="${DRILL_PG_BASE_URL:-postgresql://expense:dev_password_change_me@localhost:5432}"
+PG_ADMIN_URL="${DRILL_PG_ADMIN_URL:-postgresql://expense:dev_password_change_me@127.0.0.1:5432/postgres}"
+PG_BASE_URL="${DRILL_PG_BASE_URL:-postgresql://expense:dev_password_change_me@127.0.0.1:5432}"
 SRC_DB="expense_drill_src"
 RESTORE_DB="expense_drill_restored"
 
@@ -14,12 +14,21 @@ for cmd in psql pg_dump pg_restore age age-keygen; do
 done
 
 WORK_DIR="$(mktemp -d)"
+on_error() {
+  local rc=$?
+  echo "::error::DRILL_FAILED(rc=$rc) line=${1:-?} cmd=${2:-?}" >&2
+  exit "$rc"
+}
+trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
+
 cleanup() {
   psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${SRC_DB} WITH (FORCE);" >/dev/null 2>&1 || true
   psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${RESTORE_DB} WITH (FORCE);" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
+
+echo "[drill] Tools: $(pg_dump --version) | age $(age --version)"
 
 psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${SRC_DB} WITH (FORCE);" >/dev/null
 psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${RESTORE_DB} WITH (FORCE);" >/dev/null

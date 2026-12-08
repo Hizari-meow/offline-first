@@ -84,8 +84,11 @@ jobs:
 
       - name: Encrypted Backup & Restore Drill (age + pg_dump + pg_restore)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client age
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age || sudo apt-get install -y --no-install-recommends postgresql-client age
+          if [ -d /usr/lib/postgresql/16/bin ]; then
+            export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          fi
           bash scripts/pg-backup-restore-drill.sh
 
       - name: Build & Smoke Test Non-Root Production Docker Image (Single-Instance No Redis)

@@ -41,8 +41,19 @@ jobs:
       - name: Install postgresql-client and age
         if: steps.secrets.outputs.configured == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client age
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends postgresql-client age ca-certificates curl
+          # Hỗ trợ Neon PG 16 hoặc 17 tự động qua PGDG nếu server version mới hơn client mặc định
+          PG_MAJOR="$(psql "${{ secrets.BACKUP_DATABASE_URL }}" -tAc "SHOW server_version_num;" | cut -c1-2 || echo "16")"
+          if [ ! -d "/usr/lib/postgresql/${PG_MAJOR}/bin" ]; then
+            sudo install -d /usr/share/postgresql-common/pgdg
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+            . /etc/os-release
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+            sudo apt-get update || true
+            sudo apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}"
+          fi
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
 
       - name: Run encrypted pg_dump
         if: steps.secrets.outputs.configured == 'true'

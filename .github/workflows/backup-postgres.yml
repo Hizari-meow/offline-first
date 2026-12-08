@@ -38,22 +38,17 @@ jobs:
         if: steps.secrets.outputs.configured == 'true'
         uses: actions/checkout@v5
 
-      - name: Install postgresql-client and age
+      - name: Install age and version-matched pg_dump
         if: steps.secrets.outputs.configured == 'true'
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y --no-install-recommends postgresql-client age ca-certificates curl
-          # Hỗ trợ Neon PG 16 hoặc 17 tự động qua PGDG nếu server version mới hơn client mặc định
-          PG_MAJOR="$(psql "${{ secrets.BACKUP_DATABASE_URL }}" -tAc "SHOW server_version_num;" | cut -c1-2 || echo "16")"
-          if [ ! -d "/usr/lib/postgresql/${PG_MAJOR}/bin" ]; then
-            sudo install -d /usr/share/postgresql-common/pgdg
-            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
-            . /etc/os-release
-            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-            sudo apt-get update || true
-            sudo apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}"
-          fi
-          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends age
+          PG_MAJOR="$(docker run --rm postgres:17-alpine psql "${{ secrets.BACKUP_DATABASE_URL }}" -tAc "SHOW server_version_num;" | cut -c1-2 || echo "16")"
+          docker pull "postgres:${PG_MAJOR}-alpine" >/dev/null
+          mkdir -p /tmp/pg-bin
+          printf '#!/usr/bin/env bash\nexec docker run --rm -i "postgres:%s-alpine" pg_dump "$@"\n' "$PG_MAJOR" > /tmp/pg-bin/pg_dump
+          chmod +x /tmp/pg-bin/pg_dump
+          echo "/tmp/pg-bin" >> "$GITHUB_PATH"
 
       - name: Run encrypted pg_dump
         if: steps.secrets.outputs.configured == 'true'

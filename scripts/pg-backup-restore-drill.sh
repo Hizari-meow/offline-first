@@ -16,7 +16,11 @@ done
 WORK_DIR="$(mktemp -d)"
 on_error() {
   local rc=$?
-  echo "::error::DRILL_FAILED(rc=$rc) line=${1:-?} cmd=${2:-?}" >&2
+  local err_detail=""
+  if [ -f "${WORK_DIR}/restore.err" ]; then
+    err_detail="$(tr '\n' ' ' < "${WORK_DIR}/restore.err" | cut -c1-700 || true)"
+  fi
+  echo "::error::DRILL_FAILED(rc=$rc) line=${1:-?} cmd=${2:-?} :: ${err_detail}" >&2
   exit "$rc"
 }
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
@@ -94,9 +98,8 @@ else
   shasum -a 256 -c "${ENC_FILE}.sha256" >/dev/null
 fi
 
-psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS pgcrypto;" >/dev/null
 age -d -i "$AGE_KEY_FILE" "$ENC_FILE" \
-  | pg_restore --clean --if-exists --no-owner --no-acl -d "$RESTORE_URL"
+  | pg_restore --exit-on-error --single-transaction --no-owner --no-acl -d "$RESTORE_URL" 2>"${WORK_DIR}/restore.err"
 
 QUERY_CHECK="SELECT (SELECT COUNT(*) FROM users) AS users_n, (SELECT COUNT(*) FROM wallets) AS wallets_n, (SELECT COUNT(*) FROM categories) AS cats_n, (SELECT COUNT(*) FROM budgets) AS budgets_n, (SELECT COUNT(*) FROM transactions) AS tx_n, (SELECT COALESCE(SUM(amount_minor),0) FROM transactions WHERE deleted_at IS NULL) AS live_sum, (SELECT last_version FROM user_sync_counters LIMIT 1) AS counter_v, (SELECT COUNT(*) FROM processed_ops) AS ops_n;"
 

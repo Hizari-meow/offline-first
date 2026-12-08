@@ -1,0 +1,63 @@
+name: Encrypted Postgres Backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 03:17 giờ Việt Nam (20:17 UTC) mỗi ngày
+    - cron: "17 20 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Encrypted pg_dump (age)
+    # Repo công khai: chỉ chạy trên nhánh main của repo gốc, tuyệt đối không chạy trên PR từ fork.
+    if: github.ref == 'refs/heads/main' && github.repository == 'Hizari-meow/offline-first'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check required secrets
+        id: secrets
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_AGE_PUBLIC_KEY" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "configured=false" >> "$GITHUB_OUTPUT"
+              echo "Backup skipped: BACKUP_DATABASE_URL and/or BACKUP_AGE_PUBLIC_KEY secrets are not set yet." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::Missing BACKUP_DATABASE_URL or BACKUP_AGE_PUBLIC_KEY repository secret."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.secrets.outputs.configured == 'true'
+        uses: actions/checkout@v5
+
+      - name: Install postgresql-client and age
+        if: steps.secrets.outputs.configured == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client age
+
+      - name: Run encrypted pg_dump
+        if: steps.secrets.outputs.configured == 'true'
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+          BACKUP_OUTPUT_DIR: backup-artifacts
+        run: bash scripts/pg-backup-encrypted.sh
+
+      - name: Upload age-encrypted dump artifact
+        if: steps.secrets.outputs.configured == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: encrypted-postgres-backup-${{ github.run_id }}
+          path: |
+            backup-artifacts/*.dump.age
+            backup-artifacts/*.dump.age.sha256
+          retention-days: 14

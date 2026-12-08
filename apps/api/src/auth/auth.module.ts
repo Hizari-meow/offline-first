@@ -4,6 +4,7 @@ import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { getEnv } from "../config/env";
 import { AuthController, MeController } from "./auth.controller";
 import { AuthService } from "./auth.service";
+import { LoginAccountThrottlerGuard } from "./login-account-throttler.guard";
 import { TokenService } from "./token.service";
 
 @Module({
@@ -19,7 +20,7 @@ import { TokenService } from "./token.service";
     }),
   ],
   controllers: [AuthController, MeController],
-  providers: [AuthService, TokenService, JwtAuthGuard],
+  providers: [AuthService, TokenService, JwtAuthGuard, LoginAccountThrottlerGuard],
   exports: [JwtModule, JwtAuthGuard, AuthService],
 })
 export class AuthModule {}

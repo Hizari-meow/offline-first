@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { ThrottlerStorage } from "@nestjs/throttler";
 import type { ThrottlerStorageRecord } from "@nestjs/throttler/dist/throttler-storage-record.interface";
+import { BoundedMemoryThrottlerStorage } from "./in-memory-throttler.storage";
 import { RedisService } from "./redis.service";
 
 const INCREMENT_LUA = `
@@ -21,8 +22,13 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
   private static readonly WARN_INTERVAL_MS = 10_000;
   private lastWarnAtMs: number | null = null;
   private suppressedWarnings = 0;
+  private readonly memoryFallback = new BoundedMemoryThrottlerStorage(10_000);
 
   constructor(private readonly redis: RedisService) {}
+
+  resetMemoryFallback(): void {
+    this.memoryFallback.clear();
+  }
 
   async increment(
     key: string,
@@ -31,6 +37,10 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     blockDuration: number,
     throttlerName: string,
   ): Promise<ThrottlerStorageRecord> {
+    if (!this.redis.isEnabled()) {
+      return this.memoryFallback.increment(key, ttl, limit, blockDuration, throttlerName);
+    }
+
     const windowMs = Math.max(1000, blockDuration > 0 ? Math.max(ttl, blockDuration) : ttl);
     const redisKey = `throttle:${throttlerName}:${key}`;
 

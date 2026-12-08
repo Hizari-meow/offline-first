@@ -44,6 +44,8 @@ export class SessionExpiredError extends Error {
   }
 }
 
+export class TransientAuthError extends Error {}
+
 export function createAuthSession(deps: {
   baseUrl: string;
   secureStore: SecureStoreAdapter;
@@ -124,6 +126,9 @@ export function createAuthSession(deps: {
       body: JSON.stringify({ refreshToken: rt }),
     });
     if (!res.ok) {
+      if (res.status === 429 || res.status >= 500) {
+        throw new TransientAuthError(`http_${res.status}`);
+      }
       await clearTokens();
       deps.onSessionExpired?.();
       throw new SessionExpiredError();

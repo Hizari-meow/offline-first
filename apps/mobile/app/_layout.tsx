@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { initMobileSentry } from "../src/observability/sentry";
 import {
   getAppLock,
   getPrivacyScreen,
@@ -135,6 +136,10 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    initMobileSentry();
+  }, []);
 
   useEffect(() => {
     let alive = true;

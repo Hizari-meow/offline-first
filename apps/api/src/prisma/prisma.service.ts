@@ -6,6 +6,9 @@ import { getEnv } from "../config/env";
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
     const env = getEnv();
+    if (!process.env.DIRECT_DATABASE_URL?.trim()) {
+      process.env.DIRECT_DATABASE_URL = env.DIRECT_DATABASE_URL ?? env.DATABASE_URL;
+    }
     super({
       datasources: {
         db: { url: env.DATABASE_URL },

@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { getEnv } from "../src/config/env";
+import { BoundedMemoryThrottlerStorage } from "../src/redis/in-memory-throttler.storage";
 import { RedisThrottlerStorage } from "../src/redis/redis-throttler.storage";
 import type { RedisService } from "../src/redis/redis.service";
 
-describe("Production env validation & Redis outage resilience (ADR-0011)", () => {
+describe("Production env validation, optional Redis (ADR-0015) & Redis outage resilience (ADR-0011)", () => {
   it("refuses to boot in production when JWT_ACCESS_SECRET is missing, too short, or a default placeholder", () => {
     expect(() =>
       getEnv({
@@ -31,20 +33,45 @@ describe("Production env validation & Redis outage resilience (ADR-0011)", () =>
       }),
     ).toThrow(/placeholder/i);
 
-    expect(
-      getEnv({
-        NODE_ENV: "production",
-        DATABASE_URL: "postgresql://u:p@db:5432/expense",
-        REDIS_URL: "redis://redis:6379",
-        JWT_ACCESS_SECRET: "9f3a7d1e8c4b2a6f0e5d9c1b7a3f8e2d4c6a0b9e",
-      }).NODE_ENV,
-    ).toBe("production");
+    const prodEnv = getEnv({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgresql://u:p@db:5432/expense",
+      REDIS_URL: "",
+      TRUST_PROXY_HOPS: "1",
+      JWT_ACCESS_SECRET: randomBytes(24).toString("hex"),
+    });
+    expect(prodEnv.NODE_ENV).toBe("production");
+    expect(prodEnv.REDIS_URL).toBeUndefined();
+    expect(prodEnv.TRUST_PROXY_HOPS).toBe(1);
+  });
+
+  it("ADR-0015: bounds memory keys with LRU eviction and falls back to in-memory throttler when Redis is disabled", async () => {
+    const disabledRedis = {
+      isEnabled: () => false,
+    } as unknown as RedisService;
+
+    const storage = new RedisThrottlerStorage(disabledRedis);
+    for (let i = 1; i <= 5; i += 1) {
+      const r = await storage.increment("client-1", 60_000, 5, 0, "default");
+      expect(r.isBlocked).toBe(false);
+    }
+    const blocked = await storage.increment("client-1", 60_000, 5, 0, "default");
+    expect(blocked.isBlocked).toBe(true);
+
+    const bounded = new BoundedMemoryThrottlerStorage(3);
+    await bounded.increment("k1", 60_000, 10, 0, "default");
+    await bounded.increment("k2", 60_000, 10, 0, "default");
+    await bounded.increment("k3", 60_000, 10, 0, "default");
+    expect(bounded.size()).toBe(3);
+    await bounded.increment("k4", 60_000, 10, 0, "default");
+    expect(bounded.size()).toBe(3);
   });
 
   it("ADR-0011: fails open and logs a structured warning when Redis is unreachable", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       const brokenRedis = {
+        isEnabled: () => true,
         getClient() {
           return {
             eval: vi.fn().mockRejectedValue(new Error("ECONNREFUSED 127.0.0.1:6379")),
@@ -68,6 +95,7 @@ describe("Production env validation & Redis outage resilience (ADR-0011)", () =>
     const nowSpy = vi.spyOn(Date, "now");
     try {
       const brokenRedis = {
+        isEnabled: () => true,
         getClient() {
           return {
             eval: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")),

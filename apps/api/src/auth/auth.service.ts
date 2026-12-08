@@ -43,6 +43,14 @@ type RefreshTxnOutcome =
   | { status: "expired" }
   | { status: "rotated"; userId: string; email: string; refreshToken: string };
 
+export const ARGON2_HASH_OPTIONS = {
+  type: argon2.argon2id,
+  // Cỡ bộ nhớ OWASP khuyến nghị cho container nhỏ (512 MB RAM trên Render Free) để tránh OOM khi login/register đồng thời.
+  memoryCost: 19_456,
+  timeCost: 2,
+  parallelism: 1,
+} as const;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -55,7 +63,7 @@ export class AuthService {
     password: string,
     timezone = "Asia/Ho_Chi_Minh",
   ): Promise<AuthTokenResponse> {
-    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    const passwordHash = await argon2.hash(password, ARGON2_HASH_OPTIONS);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {

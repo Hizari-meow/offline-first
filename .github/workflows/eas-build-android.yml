@@ -1,0 +1,75 @@
+name: EAS Build Android (Production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "EAS build profile (production-apk for demo .apk, production for Play .aab)"
+        required: true
+        default: "production-apk"
+        type: choice
+        options:
+          - production-apk
+          - production
+
+permissions:
+  contents: read
+
+jobs:
+  eas-build:
+    name: Submit EAS Android Build
+    if: github.ref == 'refs/heads/main' && github.repository == 'Hizari-meow/offline-first'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Validate production secrets
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN repository secret."
+            exit 1
+          fi
+          if [ -z "$EXPO_PUBLIC_API_URL" ]; then
+            echo "::error::Missing EXPO_PUBLIC_API_URL repository secret (must be https://...)."
+            exit 1
+          fi
+          case "$EXPO_PUBLIC_API_URL" in
+            https://*) ;;
+            *)
+              echo "::error::EXPO_PUBLIC_API_URL must start with https:// for production EAS builds."
+              exit 1
+              ;;
+          esac
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Trigger EAS Android build (remote keystore, cleartext disabled)
+        working-directory: apps/mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_PUBLIC_APP_ENV: "production"
+          EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_MOBILE_SENTRY_DSN }}
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: eas build --platform android --profile "${{ inputs.profile }}" --non-interactive --no-wait

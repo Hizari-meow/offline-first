@@ -12,6 +12,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
     "@noble/hashes": "1.8.0",
+    "@sentry/react-native": "^8.38.0",
     "expo": "^58.1.1",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",

@@ -1,0 +1,72 @@
+name: Deploy API & Post-Deploy Smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/sync-core/**"
+      - "apps/api/**"
+      - "render.yaml"
+      - "scripts/post-deploy-smoke.mjs"
+      - ".github/workflows/deploy-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-and-smoke:
+    name: Trigger Render Deploy & Run Real Smoke Test
+    if: github.ref == 'refs/heads/main' && github.repository == 'Hizari-meow/offline-first'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check deployment configuration
+        id: config
+        env:
+          PROD_API_URL: ${{ secrets.PROD_API_URL }}
+        run: |
+          if [ -z "$PROD_API_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Post-deploy smoke skipped: set PROD_API_URL (and optionally RENDER_DEPLOY_HOOK_URL) in GitHub Secrets to activate." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$PROD_API_URL" in
+            https://*) ;;
+            *)
+              echo "::error::PROD_API_URL must use https://"
+              exit 1
+              ;;
+          esac
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Trigger Render deploy hook (if set)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+            echo "Triggered Render deploy hook; waiting 45s before health/smoke polling..."
+            sleep 45
+          else
+            echo "RENDER_DEPLOY_HOOK_URL not set; polling existing PROD_API_URL directly."
+          fi
+
+      - name: Run post-deploy smoke test (register, login, parallel pooler push, pull, delete)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SMOKE_API_URL: ${{ secrets.PROD_API_URL }}
+          SMOKE_RUN_ID: gh-${{ github.run_id }}-${{ github.run_attempt }}
+          SMOKE_HEALTH_TIMEOUT_MS: "180000"
+        run: node scripts/post-deploy-smoke.mjs

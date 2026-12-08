@@ -14,6 +14,7 @@ import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import type { AuthUser } from "../common/types/auth-user";
 import { AuthService } from "./auth.service";
+import { LoginAccountThrottlerGuard } from "./login-account-throttler.guard";
 
 const registerSchema = z.object({
   email: z.email(),
@@ -55,6 +56,7 @@ export class AuthController {
 
   @Post("login")
   @HttpCode(200)
+  @UseGuards(LoginAccountThrottlerGuard)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async login(@Body() body: unknown) {
     const dto = parseBody(loginSchema, body);

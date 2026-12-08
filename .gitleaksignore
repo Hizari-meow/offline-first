@@ -1,0 +1,4 @@
+# Historical synthetic CI / unit-test JWT placeholders verified non-secret before Gitleaks was added
+8bc1dfedea471b160b0f1f76c47da056a157532a:.github/workflows/ci.yml:generic-api-key:55
+4262162c861821ba8ec49cc98115f4aab370aedb:.github/workflows/ci.yml:generic-api-key:98
+5a569357073c1d86b97a156de205fd4fbdc284cf:apps/api/test/env-and-redis-resilience.spec.ts:generic-api-key:39

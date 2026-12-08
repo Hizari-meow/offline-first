@@ -47,7 +47,7 @@ describe("Auth E2E (register, login, /me, refresh rotation + family reuse revoca
     const dbUser = await ctx.prisma.user.findUniqueOrThrow({
       where: { id: reg.body.user.id },
     });
-    expect(dbUser.passwordHash.startsWith("$argon2id$")).toBe(true);
+    expect(dbUser.passwordHash.startsWith("$argon2id$v=19$m=19456,t=2,p=1$")).toBe(true);
 
     // Duplicate email with different case must be rejected by citext UNIQUE
     await request(server)

@@ -13,6 +13,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan with Gitleaks (full git history & working tree)
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --no-banner --redact --verbose --gitleaks-ignore-path .gitleaksignore .
+          /tmp/gitleaks dir --no-banner --redact --verbose .
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -37,13 +47,16 @@ jobs:
       - name: Deploy Prisma migrations
         env:
           DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+          DIRECT_DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
         run: pnpm --filter api prisma:deploy
 
       - name: Format check
         run: pnpm format:check
 
       - name: Lint
-        run: pnpm lint
+        run: |
+          pnpm lint
+          pnpm exec eslint scripts/e2e-push-device-b.mjs scripts/post-deploy-smoke.mjs apps/mobile/plugins/withLocalhostCleartext.js
 
       - name: Typecheck
         run: pnpm typecheck
@@ -62,10 +75,40 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+          DIRECT_DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
           REDIS_URL: redis://localhost:6379
-          JWT_ACCESS_SECRET: ci_test_jwt_secret_at_least_32_characters_long
-          TRUST_PROXY: "false"
-        run: pnpm test
+          TRUST_PROXY_HOPS: "0"
+        run: |
+          export JWT_ACCESS_SECRET="$(openssl rand -hex 24)"
+          pnpm test
+
+      - name: Encrypted Backup & Restore Drill (age + pg_dump + pg_restore)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client age
+          bash scripts/pg-backup-restore-drill.sh
+
+      - name: Build & Smoke Test Non-Root Production Docker Image (Single-Instance No Redis)
+        run: |
+          docker build -f apps/api/Dockerfile -t expense-api:ci .
+          UID_VAL="$(docker run --rm --entrypoint id expense-api:ci -u)"
+          echo "Docker container UID=${UID_VAL}"
+          test "$UID_VAL" != "0"
+          JWT_CI="$(openssl rand -hex 24)"
+          docker run -d --name expense-api-ci \
+            --network host \
+            --memory=512m \
+            -e NODE_ENV=production \
+            -e API_PORT=3100 \
+            -e DATABASE_URL="postgresql://expense:dev_password_change_me@localhost:5432/expense" \
+            -e DIRECT_DATABASE_URL="postgresql://expense:dev_password_change_me@localhost:5432/expense" \
+            -e REDIS_URL="" \
+            -e JWT_ACCESS_SECRET="$JWT_CI" \
+            -e TRUST_PROXY_HOPS=1 \
+            -e RUN_MIGRATIONS_ON_BOOT=true \
+            expense-api:ci
+          trap 'docker logs expense-api-ci || true; docker rm -f expense-api-ci >/dev/null 2>&1 || true' EXIT
+          SMOKE_API_URL="http://127.0.0.1:3100" SMOKE_RUN_ID="ci-${{ github.run_id }}" node scripts/post-deploy-smoke.mjs
 
       - name: Tear down Docker Compose
         if: always()
@@ -83,6 +126,16 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan with Gitleaks (full git history & working tree)
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --no-banner --redact --verbose --gitleaks-ignore-path .gitleaksignore .
+          /tmp/gitleaks dir --no-banner --redact --verbose .
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -105,11 +158,12 @@ jobs:
       - name: Start Postgres, Redis, and live NestJS API (VD-03)
         env:
           DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
+          DIRECT_DATABASE_URL: postgresql://expense:dev_password_change_me@localhost:5432/expense
           REDIS_URL: redis://localhost:6379
-          JWT_ACCESS_SECRET: ci_test_jwt_secret_at_least_32_characters_long
           API_PORT: "3000"
-          TRUST_PROXY: "false"
+          TRUST_PROXY_HOPS: "0"
         run: |
+          export JWT_ACCESS_SECRET="$(openssl rand -hex 24)"
           mkdir -p .maestro-debug
           sudo systemctl stop postgresql redis-server || true
           docker compose up -d --wait
@@ -144,6 +198,7 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: http://localhost:3000
           EXPO_PUBLIC_SYNC_POLL_MS: "2500"
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
         run: |
           ./gradlew assembleRelease \
             -PreactNativeArchitectures=x86_64 \

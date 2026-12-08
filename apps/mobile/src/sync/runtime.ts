@@ -13,6 +13,7 @@ import { migrate } from "../db/migrations";
 import { seedDefaults } from "../db/seed";
 import type { DbClient } from "../db/types";
 import { useUiStore } from "../store/ui-store";
+import { resolveApiBaseUrl } from "../config/api-url";
 import { createClock } from "./clock";
 import { initDeviceId } from "./device";
 import { SyncEngine } from "./engine";
@@ -35,10 +36,6 @@ export interface SyncRuntime {
 let activeRuntime: SyncRuntime | null = null;
 let bootPromise: Promise<SyncRuntime> | null = null;
 let triggersStarted = false;
-
-function resolveApiBaseUrl(): string {
-  return process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
-}
 
 function resolveSyncPollIntervalMs(): number {
   const raw = Number(process.env.EXPO_PUBLIC_SYNC_POLL_MS);

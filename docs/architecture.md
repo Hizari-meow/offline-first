@@ -71,8 +71,16 @@ flowchart LR
 2. **Cách ly người dùng & Onboarding Offline (`ADR-0006`):**
    - Khi vừa mở app offline, app seed ví/danh mục mặc định UUID v5 (`origin: "seed"`), chưa bật `has_user_mutations`.
    - Khi đăng nhập/đăng ký, `evaluateLoginDataPolicy` phân nhánh tự động: (a) cùng `owner_user_id` -> đồng bộ tiếp; (b) khác `owner_user_id` -> dọn sạch dữ liệu cũ; (c) chưa có mutation -> xóa seed nháp và pull sạch; (d) có mutation và server rỗng -> Adopt cả seed UUID v5 vào `outbox` (đứng trước giao dịch trỏ vào chúng) rồi đẩy; (e) cả 2 bên đều có dữ liệu -> hiện hộp thoại Gộp hoặc Xóa local.
-3. **Rate Limiter (`ADR-0011`):**
-   - `RedisThrottlerStorage` chạy Lua atomic increment trên Redis (`@nestjs/throttler`), dùng cơ chế **fail-open có kiểm soát**: nếu Redis mất kết nối, vẫn cho auth/sync đi qua và giới hạn log cảnh báo tối đa 1 lần / 10 giây (kèm biến đếm `suppressed`) để tránh bão log, trong khi `/health` vẫn báo đỏ Redis cho giám sát vận hành.
+3. **Rate Limiter & Bảo vệ Proxy (`ADR-0011`, `ADR-0015`):**
+   - `TRUST_PROXY_HOPS` cấu hình đúng số hop proxy của nền tảng (`1` trên `*.onrender.com`, `2` nếu qua Cloudflare proxy) để Express trích IP thật từ phải sang trái, chống client tự giả mạo header `X-Forwarded-For`; song song `LoginAccountThrottlerGuard` giới hạn tối đa `5` lần `/auth/login` mỗi phút theo tài khoản (kể cả khi tấn công từ nhiều IP).
+   - Khi có `REDIS_URL`, `RedisThrottlerStorage` chạy Lua atomic increment trên Redis kèm **fail-open có kiểm soát** (`ADR-0011`, throttle log cảnh báo 1 lần / 10s). Khi triển khai 1 instance không Redis (`ADR-0015`), fallback sang `BoundedMemoryThrottlerStorage` (`maxKeys = 10_000`) và `/health` trả `redis: "disabled"`.
+4. **Giám sát lỗi không rò rỉ dữ liệu nhạy cảm (`telemetry-scrub.ts`):**
+   - Backend dùng `@sentry/nestjs` (`dataCollection` tắt toàn bộ `userInfo`, `cookies`, `httpHeaders`, `httpBodies: []`, `urlQueryParams`, chỉ báo lỗi 5xx/unhandled qua `SentryExceptionFilter`).
+   - Mobile dùng `@sentry/react-native` (`sendDefaultPii: false`, `attachScreenshot: false`, `attachViewHierarchy: false`). Cả hai đều chạy `scrubTelemetryEvent` & `scrubTelemetryBreadcrumb` loại bỏ mật khẩu, JWT/refresh token, email, IP, ghi chú và toàn bộ số tiền trước khi gửi.
+5. **Phát hành Production không Root & Sao lưu mã hóa (`age`):**
+   - Backend chạy bằng user `node` (`UID 1000`) trong multi-stage `apps/api/Dockerfile`, dùng `DIRECT_DATABASE_URL` (unpooled) cho `prisma migrate deploy` và `DATABASE_URL` (pooled) lúc chạy.
+   - Mobile build production Android (`.apk` / `.aab`) qua `apps/mobile/eas.json` với keystore do EAS quản lý, bắt buộc `https://` qua `resolveApiBaseUrl`, tắt hoàn toàn `EXPO_E2E_CLEARTEXT`.
+   - Backup định kỳ mã hóa stream `pg_dump | age` trước khi tạo artifact và được diễn tập khôi phục tự động mỗi lần chạy CI.
 
 ---
 

@@ -6,7 +6,7 @@ import { RedisService } from "../redis/redis.service";
 export interface HealthStatus {
   status: "ok";
   db: "up";
-  redis: "up";
+  redis: "up" | "disabled";
   syncCoreVersion: string;
   entities: EntityName[];
   transactionValid: boolean;
@@ -21,12 +21,15 @@ export class HealthService {
 
   async getStatus(): Promise<HealthStatus> {
     await this.prisma.$queryRaw`SELECT 1`;
-    await this.redis.ping();
+    const redisEnabled = this.redis.isEnabled();
+    if (redisEnabled) {
+      await this.redis.ping();
+    }
 
     return {
       status: "ok",
       db: "up",
-      redis: "up",
+      redis: redisEnabled ? "up" : "disabled",
       syncCoreVersion: SYNC_CORE_VERSION,
       entities: [...ENTITY_NAMES],
       transactionValid: isEntityName("transaction"),

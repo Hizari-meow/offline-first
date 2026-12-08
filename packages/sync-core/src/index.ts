@@ -5,3 +5,4 @@ export * from "./clamp";
 export * from "./schemas";
 export * from "./categories";
 export * from "./budgets";
+export * from "./telemetry-scrub";

@@ -2,41 +2,84 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { AppModule } from "../../src/app.module";
+import { configureNestApp } from "../../src/bootstrap";
+import { getEnv } from "../../src/config/env";
 import { PrismaService } from "../../src/prisma/prisma.service";
+import { RedisThrottlerStorage } from "../../src/redis/redis-throttler.storage";
 import { RedisService } from "../../src/redis/redis.service";
 
 export interface TestContext {
   app: INestApplication;
   prisma: PrismaService;
   redis: RedisService;
+  storage: RedisThrottlerStorage;
+}
+
+export interface CreateTestContextOptions {
+  trustProxyHops?: number;
+  disableRedis?: boolean;
 }
 
 export function ensureTestEnv(): void {
   process.env.DATABASE_URL ??= "postgresql://expense:dev_password_change_me@localhost:5432/expense";
+  process.env.DIRECT_DATABASE_URL ??= process.env.DATABASE_URL;
   process.env.REDIS_URL ??= "redis://localhost:16379";
   process.env.JWT_ACCESS_SECRET ??= "test_jwt_access_secret_min_32_characters_long";
-  process.env.TRUST_PROXY ??= "false";
+  process.env.TRUST_PROXY_HOPS ??= "0";
 }
 
-export async function createTestContext(): Promise<TestContext> {
+export async function createTestContext(options?: CreateTestContextOptions): Promise<TestContext> {
   ensureTestEnv();
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
+  const prevRedisUrl = process.env.REDIS_URL;
+  const prevTrustProxyHops = process.env.TRUST_PROXY_HOPS;
 
-  const app = moduleRef.createNestApplication();
-  await app.init();
+  if (options?.disableRedis) {
+    process.env.REDIS_URL = "";
+  }
+  if (options?.trustProxyHops !== undefined) {
+    process.env.TRUST_PROXY_HOPS = String(options.trustProxyHops);
+  }
 
-  const prisma = app.get(PrismaService);
-  const redis = app.get(RedisService);
-  await resetTestState(prisma, redis);
+  try {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
 
-  return { app, prisma, redis };
+    const env = getEnv();
+    const app = moduleRef.createNestApplication();
+    configureNestApp(app, env);
+    await app.init();
+
+    const prisma = app.get(PrismaService);
+    const redis = app.get(RedisService);
+    const storage = app.get(RedisThrottlerStorage);
+    await resetTestState(prisma, redis, storage);
+
+    return { app, prisma, redis, storage };
+  } finally {
+    if (prevRedisUrl === undefined) {
+      delete process.env.REDIS_URL;
+    } else {
+      process.env.REDIS_URL = prevRedisUrl;
+    }
+    if (prevTrustProxyHops === undefined) {
+      delete process.env.TRUST_PROXY_HOPS;
+    } else {
+      process.env.TRUST_PROXY_HOPS = prevTrustProxyHops;
+    }
+  }
 }
 
-export async function resetTestState(prisma: PrismaService, redis: RedisService): Promise<void> {
+export async function resetTestState(
+  prisma: PrismaService,
+  redis: RedisService,
+  storage?: RedisThrottlerStorage,
+): Promise<void> {
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE users RESTART IDENTITY CASCADE`);
-  await redis.getClient().flushdb();
+  if (redis.isEnabled()) {
+    await redis.getClient().flushdb();
+  }
+  storage?.resetMemoryFallback();
 }
 
 export async function closeTestContext(ctx: TestContext | undefined): Promise<void> {

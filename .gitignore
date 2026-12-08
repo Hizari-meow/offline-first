@@ -18,6 +18,14 @@ ios/
 *.key
 *.mobileprovision
 *.orig.*
+credentials.json
+*.keystore
+
+# Backups & encryption keys (never commit)
+*.dump
+*.dump.age
+*.age-key*
+*age-secret*
 
 # Environment & secrets
 .env
